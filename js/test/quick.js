@@ -130,6 +130,15 @@ function boot(name, mode, opts) {
       return result;
     };
   }
+  if (name === 'c64game') {
+    // The frame-by-frame comparisons depend on where in the frame the original starts, and
+    // that moves with every repacking of the one-file PRG: always enter it at the same point.
+    let entered = false;
+    hooks.on('GAMEENTRY', () => {
+      if (!entered) m.cpu.cycles += Math.max(0, 14435 - (m.cpu.cycles - m.frameStart));
+      entered = true;
+    });
+  }
   return { m, hooks, ported, p };
 }
 

@@ -2968,7 +2968,7 @@ g_hi1:  LDX MDX
         AND #$F7
         BNE g_hi3
 g_hi2:  AND #$FB
-g_hi3:  STA JOY
+g_hi3:  JSR HJFLIP      ; (STA JOY; in the jump up and down swapped)
         STA JOYG
         LDA MDX         ; resting: back toward the centre, a quarter a frame
         ORA MDY

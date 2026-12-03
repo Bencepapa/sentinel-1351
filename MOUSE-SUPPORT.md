@@ -4,9 +4,9 @@ This document describes how mouse support was added to *Sentinel* by Bryan
 Brandenburg (Synapse Software). The game is a first-person space shooter: the
 joystick moves a crosshair, and the ship turns toward it.
 
-- Patched disk: `Sentinel-1351_v10.d64` (built from the original `Sentinel.d64`, which is not in the repository)
+- Patched disk: `Sentinel-1351_v11.d64` (built from the original `Sentinel.d64`, which is not in the repository)
 - Source: `mouse/sentinel_mouse.asm`
-- Build: `python mouse/build.py Sentinel.d64 Sentinel-1351_v10.d64`
+- Build: `python mouse/build.py Sentinel.d64 Sentinel-1351_v11.d64`
 
 ## Controls with a mouse
 
@@ -19,6 +19,7 @@ joystick moves a crosshair, and the ship turns toward it.
 | Both buttons | Launches a proton torpedo (acts as SPACE). The laser is held back meanwhile, and the map doesn't open until the right button is released. |
 | Mouse left alone | After the game's own idle delay (64 frames, no motion, no fire), the crosshair glides back to center, as with the joystick |
 | Mouse motion on the sector map | Moves a + pointer over the grid; the cursor box jumps to the sector under it, the left button selects it (enhancement, not in the original) |
+| Mouse forward / back in the hyperspace jump | Swapped (v11, #29): pulled back, the meteors go up, and the destination's groups move as for a stick pushed up |
 | Mouse motion on other screens | Turned into joystick directions |
 | Forward / back | Crosshair up / down (the joystick is inverted, like a flight stick) |
 
@@ -207,8 +208,8 @@ text ("THE 20TH C") appeared on the map.
 ## 4. Building and testing
 
 ```bash
-python mouse/build.py Sentinel.d64 Sentinel-1351_v10.d64
-"C:\dev\c64\GTK3VICE-3.9-win64\bin\x64sc.exe" -controlport2device 3 -autostart Sentinel-1351_v10.d64
+python mouse/build.py Sentinel.d64 Sentinel-1351_v11.d64
+"C:\dev\c64\GTK3VICE-3.9-win64\bin\x64sc.exe" -controlport2device 3 -autostart Sentinel-1351_v11.d64
 ```
 
 In VICE, `Alt+Q` grabs the mouse. `-controlport2device 1` gives you a joystick
@@ -232,9 +233,9 @@ It starts by itself.
 
 ## 5. One-file PRG
 
-`python mouse/onefile.py Sentinel-1351_v10.d64` turns the multi-file disk into
-a single self-unpacking `Sentinel-1351_v10.prg` (151 blocks). Load it with
-`LOAD"SENTINEL-1351_V9",8` and type `RUN`, or drop it on VICE or an SD2IEC.
+`python mouse/onefile.py Sentinel-1351_v11.d64` turns the multi-file disk into
+a single self-unpacking `Sentinel-1351_v11.prg` (151 blocks). Load it with
+`LOAD"SENTINEL-1351_V11",8` and type `RUN`, or drop it on VICE or an SD2IEC.
 
 How it works:
 

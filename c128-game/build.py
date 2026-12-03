@@ -540,7 +540,7 @@ def title_source(read):
     spec = importlib.util.spec_from_file_location('mouse_build', os.path.join(ROOT, 'mouse', 'build.py'))
     mouse_build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mouse_build)
-    with open(os.path.join(ROOT, 'Sentinel-1351_v10.d64'), 'rb') as source:
+    with open(os.path.join(ROOT, 'Sentinel-1351_v11.d64'), 'rb') as source:
         disk = source.read()
     disk_title = mouse_build.read_file(disk, mouse_build.file_sectors(disk, 'SN1'))
     assert disk_title[:2] == b'\x00\x08'
@@ -693,7 +693,7 @@ def ending_source(source, read):
          'SECTORNOTICE','GROUPNOTICE','MISSIONHIT','MISSIONREPAIRED','STARTPLOT','NOTICEREQUEST','BASEMESSAGE',
          'TRACKNOTICE','APPROACHNOTICE','ENTERNOTICE','HREAD','HREADCLEAR','EMPTYROW',
          'SCANROW','SCANZEROX','SCANZEROY','OESET','OEIN','OEFRAME','CLOCKDIV','ENDMODE',
-         'OETPH','OEZPMID','OEZPTAIL'))
+         'OETPH','OEZPMID','OEZPTAIL','HJFLIP'))
     _, sym = asm(source+'\n'+placeholder)
     packed_ranges, used = [], set()
     readonly = [(0xE960,0xEA16), (sym['MSUNPACK'],sym['MSPOS']),
@@ -781,7 +781,7 @@ ENDHEADS = 0x4900           # hidden text-screen rows 6-16 while an ending runs
 ENDVDCRESERVE = 0           # bytes kept free; the rest bridges the smallest snapshot gaps
 ENDB1SNAP = 0x2C00          # bank 1: the reset snapshot, then the payload (bank1.asm)
 ENDPKG = 0xE970             # the ENDING package's run address in S1 (ending.asm)
-ENDPKGSTAGE = 0xE9C0        # load-time staging: packed core at $E000, then packed ENDING
+ENDPKGSTAGE = 0xE9D9        # load-time staging: packed core at $E000, then packed ENDING
 ENDSTAGE = 0xF100
 ENDB1LIMIT = 0x6400         # bank 1: the first byte after the snapshot and payload area (B1STREAM)
 S1BASE, S1END = 0xE960, 0xF6F9   # the slot (overlay.asm)

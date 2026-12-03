@@ -8,7 +8,7 @@
 //   c128  native C128 mode as the tests use it: MMU configuration register at
 //         $FF00/$D500, VDC at $D600, $D030 2 MHz bit
 //   c64   C64 memory map from the processor port $00/$01, used by the full
-//         patched game (Sentinel-1351_v10.prg)
+//         patched game (Sentinel-1351_v11.prg)
 //
 // The C128 model has the MMU of the real machine: configuration register $FF00 /
 // $D500, the four preconfiguration registers $D501-$D504 (loaded into it by any

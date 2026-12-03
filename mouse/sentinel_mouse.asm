@@ -15,6 +15,9 @@
 ;   (enhancement: the original only steps the box a sector at a time).
 ; - Outside the crosshair view (other screens) mouse motion is turned into
 ;   joystick directions, so every screen stays usable.
+; - In the hyperspace jump the mouse's up and down are swapped (v11, #29):
+;   pulled back, the meteors go up and the destination's groups move as for a
+;   stick pushed up. A joystick is as in the original.
 ; - No mouse (X pot stays $FF) -> original joystick behaviour.
 ;
 ; Hooks into the original game:
@@ -38,6 +41,7 @@ JOY     = $96           ; joystick bits (active low) used all over the game
 FIREFL  = $97
 ATTRACT = $88
 VIEW    = $B8           ; 0 = cockpit view with crosshair
+HYPFL   = $DA           ; 3 in the hyperspace jump ($B55D-$B6CE), else 0
 CURX    = $B2D7         ; crosshair X (sprite X - $2D)
 CURY    = $120A         ; crosshair Y (sprite Y)
 JTIMER  = $B2D6
@@ -220,6 +224,7 @@ MSYN:   LDY MDY
         AND #$FD        ; back = DOWN
         .BYTE $2C
 jsu:    AND #$FE        ; forward = UP
+        EOR HYPFL       ; in the hyperspace jump (HYPFL = 3): the other one
 jsx:    LDY MDX
         BEQ jsr
         BMI jsl

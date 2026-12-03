@@ -188,3 +188,18 @@ INTROSPLIT: .BYTE 0
 INTROFINE:  .BYTE 0
 INTROACTIVE:.BYTE 0
 INTROARM:   .BYTE 0
+
+; The mouse's directions (HINPUT) into JOY, back in A. In the hyperspace jump up
+; and down are swapped, a deliberate difference from the original (#29): pulled
+; back, the cursor goes down, and the meteors and the destination's groups (their
+; positioning) move as for a stick pushed up. A joystick is as in the original.
+; Here in the resident core: the code at $C000 and $E000 is full.
+HJFLIP: STA JOY
+        LDX MDY         ; no vertical motion: neither up nor down
+        BEQ g_hjf1
+        LDX HYPON
+        CPX #$02        ; (the jump only)
+        BNE g_hjf1
+        EOR #$03        ; (one of the two is pressed: the other one instead)
+        STA JOY
+g_hjf1: RTS

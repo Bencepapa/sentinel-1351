@@ -40,7 +40,7 @@ The audio is silenced on pause, speed change, and leaving the page.
 - Out of energy: implemented from the original's behaviour, with measured deviations: the star slow-down is about 510 frames (about 400 in the original), the warp-in timing differs by some tens of frames, the message blink rate and tone follow the port's own routines. In the raster tunnel the tunnel decelerates and stops, mines vanish, three fighters warp in. Energy does not tick or flash inside the tunnel (no bytes left).
 - The energy flag is cleared on every new game, game over, victory and F7 restart.
 - The first 20 ticks' delay of the original is missing (open).
-- Known open: hyperspace meteors move like the original, but with the blue cursor the vertical direction looks inverted for the mouse (see the issue "hyperspace vertical control feels inverted with the mouse").
+- Hyperspace with the mouse (blue cursor): the vertical direction of the meteors and of the destination groups' positioning (their depth) is swapped (cursor down, meteors up), unlike the original; a joystick is as in the original (#29).
 - Known test: `game: in a fight the splits' colours change off the screen` fails in the full suite (2 late $D020 writes); not visible in play.
 
 ## Fixes of original bugs in the port

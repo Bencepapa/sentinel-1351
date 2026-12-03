@@ -56,6 +56,7 @@ var SentinelVideo = (function () {
     this.fg = new Uint8Array(VIC_W);      // foreground mask of the line (priority, collisions)
     this.spr = new Uint8Array(VIC_W);     // sprites that drew each pixel (collisions)
     this.cols = new Uint8Array(4);
+    this.sdy = new Int8Array(8).fill(-1);  // per sprite: the line of its DMA, -1 off
     this.next = 0;                         // next raster line to draw
     this.vi = 0; this.pi = 0;              // positions in the machine's logs
   }
@@ -66,6 +67,7 @@ var SentinelVideo = (function () {
     this.regs.set(this.m.vicStart);
     this.ptrs.set(this.m.ptrStart);
     this.next = 0; this.vi = 0; this.pi = 0;
+    this.sdy.fill(-1);
   };
 
   // Draw again from the start of the frame up to 'raster' (after load state).
@@ -96,6 +98,7 @@ var SentinelVideo = (function () {
       while (this.vi < vl.length && (vl[this.vi] < r || (vl[this.vi] === r && cycleX(vl[this.vi + 1]) <= 0))) {
         regs[vl[this.vi + 2]] = vl[this.vi + 3]; this.vi += 4;
       }
+      this.spriteDma(regs, r);
       var row = r - FIRST_LINE, visible = row >= 0 && row < VIC_H;
       var x0 = 0;
       while (true) {
@@ -179,18 +182,26 @@ var SentinelVideo = (function () {
     }
   };
 
+  // Once a line: which sprites the VIC is fetching. An enabled sprite whose Y matched
+  // on the previous line starts, and then runs its 21 (42) lines whatever $D015 or
+  // its Y are changed to meanwhile (the games switch sprites off above the radar's end).
+  V.spriteDma = function (v, raster) {
+    var sdy = this.sdy;
+    for (var s = 0; s < 8; s++) {
+      if (sdy[s] >= 0 && ++sdy[s] >= (((v[0x17] >> s) & 1) ? 42 : 21)) sdy[s] = -1;
+      if (sdy[s] < 0 && (v[0x15] & (1 << s)) && ((raster - 1) & 0xFF) === v[s * 2 + 1]) sdy[s] = 0;
+    }
+  };
+
   // Sprites on this raster line, from this line's registers. The shape row is
   // fetched with the pointer of the current screen, as the VIC does.
   V.drawSprites = function (v, bank, screen, raster) {
-    if (!v[0x15]) return;
     var m = this.m, line = this.line, fg = this.fg, spr = this.spr, cols = this.cols;
     var ptrBase = ((bank + screen) >> 10) * 8;
     var any = false, ss = 0, sb = 0;
     for (var s = 7; s >= 0; s--) {
-      if (!(v[0x15] & (1 << s))) continue;
-      var sy = v[s * 2 + 1], ye = (v[0x17] >> s) & 1;
-      var dy = (raster - sy - 1) & 0xFF;      // the Y match arms DMA for the following line
-      if (dy >= (ye ? 42 : 21) || raster > 300) continue;
+      var dy = this.sdy[s], ye = (v[0x17] >> s) & 1;
+      if (dy < 0 || raster > 300) continue;
       var row = ye ? dy >> 1 : dy;
       var data = bank + this.ptrs[ptrBase + s] * 64 + row * 3;
       var vram = m.vicRam();

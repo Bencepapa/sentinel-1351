@@ -23,6 +23,8 @@ module.exports = function ({ boot, run, check, fs, path, ROOT, resumeFromTitle }
       m.vicRam()[64] = 0x80;
       const lit = raster => {
         renderer.line.fill(0);
+        renderer.sdy.fill(-1);
+        for (let r = 190; r <= raster; r++) renderer.spriteDma(v, r);
         renderer.drawSprites(v, 0, 0, raster);
         return renderer.line[88] !== 0;
       };
