@@ -212,7 +212,8 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT}) {
   // ---- #21: the fighter slots after a reset ------------------------------------
   {
     // (V2SKY an RTS: the sky, v2.js, does not take the slots before they are compared)
-    const kf = boot('game', 'trace'), F = kf.m.ram; F[kf.p.symbols.V2SKY] = 0x60; run(kf.m, kf.hooks, 80);
+    // At the title: opening the level menu takes a page of the slots (menu.asm).
+    const kf = boot('game', 'trace', {atTitle: true}), F = kf.m.ram; F[kf.p.symbols.V2SKY] = 0x60; run(kf.m, kf.hooks, 80);
     for (const [kind, fill] of [['enemy proton', 'proton'], ['type 3 fight', 'type3']]) {
       const k = boot('game', 'trace'), m = k.m, B = m.ram, T = k.p.symbols;
       B[T.V2SKY] = 0x60;

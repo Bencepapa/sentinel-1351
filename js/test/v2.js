@@ -102,7 +102,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
       A[S.M_SELX] = x; A[S.M_SELY] = y; A[S.WTCNT] = 200; run(g.m, g.k.hooks, 40); return g; };
     // what the VIC shows in the view's middle (line 140) and below it (line 205)
     const watch = g => { const at = {}; const seen = {};
-      g.k.hooks.on('SPRGUNS', () => { seen.guns = {d17: g.m.vic[0x17], en: 0}; });
+      g.k.hooks.on('SPRGUNS', () => { seen.d17 = (seen.d17 | g.m.vic[0x17]) & 0xFF; });   // (the sweep is tall in every third frame)
       g.k.hooks.on('V2SKY', () => { seen.view = {en: g.m.vic[0x15], d17: g.m.vic[0x17], d1b: g.m.vic[0x1b], ptr: Array.from(g.A.subarray(0x47F8, 0x4800))}; });
       return Object.assign(at, {seen}); };
     const grays = A => new Set(A.subarray(0x3000 + VIEW, 0x3000 + VIEW + CELLS));
@@ -112,7 +112,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     for (const [x, y] of [[4, 2], [5, 3], [3, 1], [6, 4], [4, 1], [2, 2], [0, 0], [9, 5]]) {
       const g = quiet(x, y), w = watch(g); run(g.m, g.k.hooks, 3);
       const v = w.seen.view; shown[x + ',' + y] = ((v.en & 0x6C) === 0x6C ? 'sun' : '') + (v.en & 0x10 ? v.d17 & 0x10 ? '+PLANET' : '+planet' : '');
-      sweep.add(w.seen.guns.d17);
+      sweep.add(w.seen.d17);
       if (x === 4 && y === 2) {
         check(JSON.stringify([3, 5, 6, 2, 4].map(i => v.ptr[i])) === '[138,139,140,141,142]' && (v.d1b & 0x7C) === 0x6C,
           'sky: the sun is sprites 3, 5, 6 and 2 behind the stars, the planet sprite 4');
@@ -185,16 +185,18 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     check(!A[S.OVRUN], `sky: ${A[S.OVRUN]} overruns so far`);
 
     // a squadron comes in: its shapes are there before its ships, whatever its type
-    for (const type of [1, 2, 3]) {
+    // (also right after the level menu, whose code leaves SHLT at $7F)
+    for (const [type, menu] of [[1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [3, 1]]) {
       const f = quiet(4, 2), B = f.A, T = f.S, wf = watch(f), c = B[T.M_SELY] * 10 + B[T.M_SELX];
       const sky = B[T.SHLT] === 0x80;
+      if (menu) { B[T.SHLT] = 0x7F; B.fill(0x22, 0x6000, 0x63C0); }
       B[T.M_STATE + c] = type; B[T.M_COUNT + c] = 3; B[T.MVON] = 0; f.m.cpu.x = c;
       B[T.SQTYPE] = type; B[T.shpj] = 0x20; B[T.ARRFX] = 1;          // (what SQINCHK does)
       let early = 0, n = 0;
       while (!B[T.ALIVE] && n++ < 200) { f.m.runFrame(); if (B[T.ALIVE] && B[T.SHLT] !== type) early++; }
       const at = T['TSH' + type], len = [0, 15, 7, 8][type] * 64;
       check(sky && B[T.ALIVE] && !early && !(wf.seen.view.en & 0x0C) && Buffer.from(B.subarray(0x6000, 0x6000 + len)).equals(Buffer.from(B.subarray(at, at + len))),
-        `sky: gives the fighters of type ${type} their shapes back before they come in`);
+        `sky: gives the fighters of type ${type} their shapes back before they come in${menu ? ', after the menu too' : ''}`);
     }
 
     // a game that ends while the slots are being filled: the next one fills them from the start
@@ -321,5 +323,48 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
       }
       check(rounds >= 6 && !lates && !B[T.OVRUN], `second display: ${rounds} rounds in 12 s of flight and map${wait ? ' with a slow VDC' : ''}, ${lates} late split writes, ${B[T.OVRUN]} overruns`);
     }
+  }
+
+  // ---- the level menu's last row, ENHANCED ON / OFF (menu.asm) -----------------------------------
+  for (const mouse of [false, true]) {
+    const k = boot('game', 'trace', {atTitle: true}), g = {k, m: k.m}, m = k.m, A = m.ram, S = k.p.symbols;
+    m.dma = true;
+    let over = 0, lates = 0;
+    const go = (n, until) => { for (let i = 0; i < n && !(until && until()); i++) { m.runFrame(); over += A[S.OVRUN]; lates += late(m); } };
+    const fire = () => { if (mouse) m.mouse.left = true; else m.joy2 = 16; go(3); m.mouse.left = false; m.joy2 = 0; go(3); };
+    const move = (d, row) => { for (let i = 0; i < 90 && A[S.MENUROW] !== row; i++) { if (mouse) m.moveMouse(0, -6 * d); else m.joy2 = d > 0 ? 2 : 1; go(1); } m.joy2 = 0; go(2); return A[S.MENUROW] === row; };
+    const colours = () => [...new Set(A.subarray(S.COLORDATA + 120, S.COLORDATA + 720))].length;
+    // the item's word: its last three glyphs, against the font (the smaller letters: a pixel is a pair)
+    const word = () => [0, 1, 2].map(i => ['ON', 'OFF'].map(w => w.padEnd(3)).map(w => { const code = w[i] === ' ' ? 0x40 : w.charCodeAt(i);
+      for (let y = 0; y < 8; y++) for (let b = 0; b < 8; b++) if ((A[0x6000 + 16 * 320 + (26 + 2 * i + (b >> 2)) * 8 + y] >> (6 - 2 * (b & 3)) & 3) !== (A[0x4000 + code * 8 + y] >> (7 - b) & 1) * 2) return 0;
+      return 1; })).reduce((t, v) => [t[0] & v[0], t[1] & v[1]], [1, 1]).join('');
+    const open = () => { m.setKey(0, 6, true); go(60, () => A[S.TITLEMENU]); m.setKey(0, 6, false); go(12); };
+    const begin = () => { fire(); for (let i = 0; i < 1500 && !A[S.MAPSHOWN]; i++) { m.setKey(7, 4, i % 20 < 4); go(1); } m.setKey(7, 4, false);
+      go(20); m.setKey(7, 5, true); go(4); m.setKey(7, 5, false); go(60, () => A[S.SHLT] === 0x80); go(12); };
+    const sky = () => A[S.SKENA];           // (the sprites of the sun and the planet that are in sight)
+    go(300);
+    open();
+    const first = word() === '10' && !A[S.V2OFF] && colours() === 4 && A[S.MENUROW] === 0;
+    const down = move(1, 5) && A[S.DIFF] === 4 && A[0x4400 + 16 * 40 + 10] === 0x17 && A[0x4400 + 14 * 40 + 12] === 0x19;
+    fire();
+    const off = word() === '01' && A[S.V2OFF] === 1 && A[S.TITLEMENU] === 1;
+    fire(); const on = word() === '10' && !A[S.V2OFF] && A[S.TITLEMENU] === 1;
+    fire();                                        // OFF, and a level taken at once: the colours follow in the confirm
+    const up = move(-1, 4) && A[S.DIFF] === 4 && word() === '01';
+    if (!mouse) snap(m, 'v2-menu-enhanced-off');
+    begin();
+    const plain = A[S.DIFF] === 4 && colours() === 1 && A[S.SHLT] === 0x80 && !sky() &&
+      Buffer.from(A.subarray(0x6100, 0x6200)).equals(Buffer.from(m.ram1.subarray(S.SKYB1 + 0x100, S.SKYB1 + 0x200)));
+    // F7 back to the title: the choice stays; ON again, the first level
+    const before = lates;
+    m.setKey(0, 3, true); go(6); m.setKey(0, 3, false); go(600, () => A[S.OVOWNER] === S.TITLEOWNER);
+    go(10); lates = before; go(140);   // (the title blackens the picture wherever the beam is when it takes over)
+    open();
+    const kept = word() === '01' && A[S.V2OFF] === 1 && A[S.MENUROW] === 0;
+    const again = move(1, 5) && (fire(), word() === '10') && move(-1, 0) && A[S.DIFF] === 0;
+    begin();
+    const rich = A[S.DIFF] === 0 && colours() === 4 && A[S.SHLT] === 0x80 && sky();
+    check(first && down && off && on && up, `level menu (${mouse ? 'mouse' : 'joystick'}): the row below the levels switches ENHANCED ON / OFF and starts nothing ${[first, down, off, on, up].map(Number).join('')}`);
+    check(plain && kept && again && rich && !over && !lates, `level menu: OFF gives white stars and an empty sky, a new game keeps it, ON brings both back, ${lates} late splits, ${over} overruns ${[plain, kept, again, !!rich].map(Number).join('')}`);
   }
 };

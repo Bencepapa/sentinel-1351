@@ -1,13 +1,14 @@
 """The sky's data (sky.asm): the sun's and the planet's shapes, the view's colours.
 
-  image(code)   bank 1 from SKYB1: what V2SKY copies into the fighters' shape slots (code,
+  image(code, menu)   bank 1 from SKYB1: what V2SKY copies into the fighters' shape slots (code,
                 sun, planet), then the two tables of the view's colour RAM
-                the planet's pictures (SKYPB) and the sectors' records (SKYSB)
+                the planet's pictures (SKYPB) and the sectors' records (SKYSB);
+                last the level menu's page (MENUB1, menu.asm)
 """
 
 import math
 
-SKYB1, SKYDC, SKYPB, SKYSB, SKYEND = 0x9400, 0x9800, 0x9E00, 0xA600, 0xA800
+SKYB1, SKYDC, SKYPB, SKYSB, MENUB1, SKYEND = 0x9400, 0x9800, 0x9E00, 0xA600, 0xA800, 0xA900
 VIEW, CELLS = 3 * 40, 15 * 40       # the 3D view's rows 3-17
 CODE = 10                           # slots; then the sun's 4 and the planet's 1
 
@@ -94,7 +95,7 @@ def records():
     return bytes(out)
 
 
-def image(code):
+def image(code, menu):
     assert len(code) <= CODE * 64, f'sky.asm is {len(code) - CODE * 64} bytes too long'
     left, right = planet(0), planet(1)
     slots = code.ljust(CODE * 64, b'\0') + b''.join(sun() + left[:1])
@@ -105,5 +106,7 @@ def image(code):
         out[at - SKYB1 + VIEW:at - SKYB1 + VIEW + CELLS] = table
     out[SKYPB - SKYB1:SKYSB - SKYB1] = b''.join(left + right)
     out[SKYSB - SKYB1:SKYSB - SKYB1 + 480] = records()
+    assert len(menu) <= 256, f'menu.asm is {len(menu) - 256} bytes too long'
+    out[MENUB1 - SKYB1:MENUB1 - SKYB1 + len(menu)] = menu
     assert len(out) == SKYEND - SKYB1
     return bytes(out)

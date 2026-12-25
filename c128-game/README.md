@@ -837,7 +837,12 @@ characters of its own (#1). Friendly bases are light blue, type 1 squadrons ligh
   one frame's lower split can come a line late.
 - **Key E** switches the original look on and off (white stars, nothing else), in an empty sector. The enhanced
   look is the default; for the other way round set `V2OFF` to 1 and leave out `sky.grays()` in `build.py`.
-- The boot code unpacks the sky's data after the second display's picture and copies it to bank 1 (`$9400-$A7FF`).
+- The boot code unpacks the sky's data after the second display's picture and copies it to bank 1 (`$9400-$A8FF`).
+- **The level menu's last row**, `ENHANCED ON` / `OFF`, is the same switch (`V2OFF`): fire there changes it and starts nothing. It
+  lasts until it is changed again, also over a game over. `menu.asm` (the row's code, and the choice of a
+  level, which the full TITLE package gave up for it) is a page in bank 1 (`$A800`). `title_openselect` copies it to `$6100`, into the
+  idle shape slots, and sets `SHLT` to `$7F`, no type, so that the sky's data or a squadron's shapes are loaded again. The view's
+  colours follow a row a frame, in the frames in which the menu does nothing else; the loop's end has 8 lines to spare at the least.
 
 ### Heights on the radar (#4)
 

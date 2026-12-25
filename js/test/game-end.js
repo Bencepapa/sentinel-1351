@@ -204,6 +204,7 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
     B[T.ENDTIME]=1;B[T.ENDTIME+1]=0;
     run(n,k.hooks,100);
     check(atTitle(n,B,T),'game: death timeout returns to TITLE with S1 hooks and raster IRQ off');
+    const typeOne=B[T.SHLT]===1&&B[T.SQTYPE]===1&&B[T.SHLK]===0&&B[T.shpj]===0x2c&&B[T.ETYPE]===1&&B[T.sprmc]===0x29&&B[T.sprmc+1]===0x8f&&B[T.plshp]===0x38; // (before the level menu borrows a page of the slots)
     n.setBreak(T.frame,true);
     resumeFromTitle(n,T);
     for(let f=0;f<30&&n.cpu.pc!==T.frame;f++)n.runFrame();
@@ -217,7 +218,7 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
       'game: reset restores all phasor, last-fighter, scanner and planet sprite slots');
     check(reportGlyph.equals(Buffer.from(B.subarray(0x41f8,0x4200))),
       'game: reset restores the report glyph if planet loss interrupts docking');
-    check(B[T.SHLT]===1&&B[T.SQTYPE]===1&&B[T.SHLK]===0&&B[T.shpj]===0x2c&&B[T.ETYPE]===1&&B[T.sprmc]===0x29&&B[T.sprmc+1]===0x8f&&B[T.plshp]===0x38,
+    check(typeOne,
       'game: restart returns the fighter shape cache, type and sprite looks to type 1 (fighters render as at a fresh start)');
     const field=Buffer.from(B.subarray(0x63c0,0x7680));run(n,k.hooks,80);
     check(!B[T.OVRUN]&&!field.equals(Buffer.from(B.subarray(0x63c0,0x7680))),

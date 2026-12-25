@@ -1171,7 +1171,7 @@ require('./mine-parity')({boot,run,check,fs,path,OUT});
   // No return to BASIC: nothing of BASIC's is copied into bank 1 (no $0200-$1BFF, no
   // stub page, no vectors/PCRs), and BASIC 7's areas there are neither kept nor written.
   const nonzero=(lo,hi)=>m.ram1.subarray(lo,hi).some(v=>v);
-  check(!nonzero(0x0500,S.ENDB1SNAP)&&!nonzero(S.B1TITLE+S.TITLEPAGES*256,S.SKYB1)&&!nonzero(S.SKYB1+0x1400,0xFE00)&&
+  check(!nonzero(0x0500,S.ENDB1SNAP)&&!nonzero(S.B1TITLE+S.TITLEPAGES*256,S.SKYB1)&&!nonzero(S.SKYB1+0x1500,0xFE00)&&
     Buffer.from(m.ram1.subarray(0x0400,0x0500)).equals(basic1)&&Buffer.from(m.ram1.subarray(0xFE00,0xFF00)).equals(basic1),
     'memory: init writes no backup of BASIC\'s RAM, stack page, vectors or PCRs into bank 1 (free areas outside the store are untouched)');
   m.setBreak(S.frame,false);m.stopped=null;

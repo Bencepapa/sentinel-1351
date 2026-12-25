@@ -217,18 +217,11 @@ title_select:
         BEQ title_next
         LDA #0
         STA TITLEARM
-        INC TITLEMENU
+        JSR MENUFIRE    ; (menu.asm) begin, or the last row: another look
         JMP title_frame
 
 title_confirm:
-        INC TITLEAGE
-        LDA TITLEAGE
-        CMP #3
-        BNE title_fade
-        JSR title_hideoptions
-        LDA #$1F
-        STA $D418
-title_fade:
+        JSR MENUCONFIRM ; (menu.asm)
         LDA TITLEAGE
         CMP #TITLECONFIRMFRAMES
         BCS title_leave
@@ -314,71 +307,18 @@ title_openselect:
         LDX #TITLEOPTIONINDEX
         JSR title_print
         INC TITLEMENU
-        LDX #0
-        LDA #$17
-        JMP title_optionink
-
-; Blank the ink during the phasor flash. Only the selected row gets fresh ink.
-title_hideoptions:
-        LDX #4
-title_hideone:
-        LDA #$10
-        JSR title_optionink
-        DEX
-        BPL title_hideone
-        RTS
-
-title_move:
-        LDA MPRES
-        BEQ title_joy
-        LDX MDX
-        LDY MDY
-        JMP title_apply
-title_joy:
-        LDA TITLEPORT
-        AND #3
-        TAX
-        LDY TITLEJOYDY,X
-        LDA TITLEPORT
-        LSR A
-        LSR A
-        AND #3
-        TAX
-        LDA TITLEJOYDX,X
-        TAX
-title_apply:
-        JSR CAPPLY
-        LDX #4
-        LDA CURY
-title_findrow:
-        CMP TITLELIMIT-1,X
-        BCS title_foundrow
-        DEX
-        BNE title_findrow
-title_foundrow:
-        CPX DIFF
-        BEQ title_movedone
-        TXA
-        PHA
-        LDX DIFF
-        LDA #$19
-        JSR title_optionink
-        PLA
-        TAX
-        STX DIFF
-        LDA #$17
-title_optionink:
-        LDY TITLEOPTIONLO,X
-        STY CDST
-        LDY TITLEOPTIONHI,X
-        STY CDST+1
-        LDY #39
-title_inkrow:
-        STA (CDST),Y
-        DEY
-        BPL title_inkrow
-title_movedone:
-        RTS
+        LDX #0          ; the rest of the menu's code from bank 1, into the fighters' shape
+        STX CSRC        ; slots: they hold no type's shapes now
+        STX CDST
+        LDA #>MENUB1
+        STA CSRC+1
+        LDA #>MENUAT
+        STA CDST+1
+        INX
+        JSR B1GET
+        LDA #$7F
+        STA SHLT
+        JMP MENUOPEN
 
 TITLEMID:
 title_sprites:
@@ -820,9 +760,6 @@ RIBINDEX:.BYTE 0
 TITLEINDEX:.BYTE 0
 TITLEBITS:.BYTE 0
 TITLEGLYPHY:.BYTE 0
-TITLEOPTIONLO: .BYTE <$44F0,<$4540,<$4590,<$45E0,<$4630
-TITLEOPTIONHI: .BYTE >$44F0,>$4540,>$4590,>$45E0,>$4630
-TITLELIMIT: .BYTE $66,$76,$86,$96
 TITLEJOYDX: .BYTE 0,$FD,3,0
 TITLEJOYDY: .BYTE 0,$FE,2,0
 TITLEBAND: .BYTE $72,$79,$72,$79,$7A,$79,$7A,$79

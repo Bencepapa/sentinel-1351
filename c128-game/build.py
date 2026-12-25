@@ -467,6 +467,7 @@ MNEXTRA:''')
         source += '\n' + title_source(read)
         source += '\nV2BASE = $%04X\n' % V2BASE + read('c128-game', 'v2.asm').replace('; V2TABLES (vdcscreen.py)', vdcscreen.tables(HUDSEC - 0x4800))
         source += '\nSKYB1 = $%04X\nSKYDC = $%04X\nSKYUP = $%02X\nSKYPH = $%02X\nSKYSH = $%02X\n' % (sky.SKYB1, sky.SKYDC, (sky.SKYB1 >> 8) - 0x60, (sky.SKYPB >> 8) - 1, (sky.SKYSB >> 8) - 1) + read('c128-game', 'sky.asm')
+        source += '\nMENUB1 = $%04X\n' % sky.MENUB1 + read('c128-game', 'menu.asm')
         LISTING.clear()
         chunks, symbols = asm(source, LISTING)
         end = CODE2 + len(chunks[CODE2])
@@ -596,6 +597,12 @@ def title_source(read):
         line(10, 14, 0x1924, 6), line(12, 12, 0x192A, 8),
         line(14, 10, 0x1932, 10),
     ]
+
+    def ours(row, column, text):    # the port's own line (menu.asm); a glyph is two columns wide
+        bitmap = 0x6000 + row * 320 + column * 8
+        return [bitmap & 255, bitmap >> 8, *(0x40 if c == ' ' else ord(c) for c in text), 0xFF]
+    options.append(ours(16, 8, 'ENHANCED'))
+    states = [ours(16, 26, 'ON ') + [0, 0], ours(16, 26, 'OFF') + [0, 0]]
     try:
         with open(os.path.join(HERE, 'title-text.txt'), encoding='utf-8-sig') as copy:
             scroll, glyphs = title_scroller(copy.read())
@@ -605,7 +612,9 @@ def title_source(read):
     credit_data = sum(credits, []) + [0, 0]
     lettering = '\n'.join((f'TITLEOPTIONINDEX = {len(credit_data)}',
                            'TITLECREDITS: ' + as_bytes(credit_data),
-                           'TITLEOPTIONS: ' + as_bytes(sum(options, []) + [0, 0])))
+                           f'TITLEONINDEX = {len(credit_data) + len(sum(options, [])) + 2}',
+                           f'TITLEOFFINDEX = {len(credit_data) + len(sum(options, [])) + 2 + len(states[0])}',
+                           'TITLEOPTIONS: ' + as_bytes(sum(options, []) + [0, 0] + sum(states, []))))
     source = f'TITLEPUNCTSIZE = {len(punctuation)}\n' + read('c128-game', 'title.asm')
     if not punctuation:  # the text uses none: no font slots to fill or blank again
         copy_code = source[source.index('TITLESETUP:'):source.index('; TITLEBRIEFWELCOME')]
@@ -627,6 +636,8 @@ def audit_s1(symbols):
     bad = []
     for pc, mn, mode, value in LISTING:
         if S1BASE <= pc < S1END or init[0] <= pc < init[1]:
+            continue
+        if symbols['MENUAT'] <= pc < symbols['MENUEND']:     # (menu.asm: TITLE's own, called only by it)
             continue
         if mode in ('abs', 'abx', 'aby', 'ind') and S1BASE <= value < S1END:
             init_only = (value == symbols['GINIT3'] and symbols['GUNPK2'] <= pc < symbols['GUNPK2'] + 16) or \
@@ -1072,7 +1083,7 @@ def main():
         fixed = json.load(f)
     for name, address in fixed.items():
         assert symbols.get(name) == address, f'fixed symbol {name} moved from ${address:04X}'
-    sky_image = sky.image(bytes(chunks.pop(symbols['SKYAT'])))      # it runs in the fighters' slots; bank 1 keeps it
+    sky_image = sky.image(bytes(chunks.pop(symbols['SKYAT'])), bytes(chunks.pop(symbols['MENUAT'])))      # it runs in the fighters' slots; bank 1 keeps it
     assert symbols['SKYAT'] == 0x6000 and symbols['B1TITLE'] + symbols['TITLEPAGES'] * 256 <= sky.SKYB1
     if set(chunks) != {ENTRY, CODE2, MAPCODE, GLUE, HIGH, HIGH2, 0x0C60, 0xE960, 0x3D60, 0x3BD8, 0x3768, 0x3BC0, 0x2CDE, 0x2FEE, 0x33E8, 0x28D7, 0xBFC3, 0x3BD1, 0x3681, 0x0200, 0x1C10, 0x5258,
                        0x0100, 0x2D, symbols['B1INITAT'], symbols['OVBASE'], ENDPKG, symbols['TITLEPKG'], V2BASE}:
