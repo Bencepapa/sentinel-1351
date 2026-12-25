@@ -173,6 +173,7 @@ KEYS = [
     ('BOTH BUTTONS / SPACE', 'PROTON TORPEDO'),
     ('A', 'TRACKING COMPUTER'),
     ('W', 'THRUST (HOLD, TAKES ENERGY)'),
+    ('E', 'NEW / ORIGINAL LOOK'),
     ('F1', 'PAUSE'),
     ('F3', 'SKIP THE REPAIR REPORT'),
     ('F5', 'DIFFICULTY'),

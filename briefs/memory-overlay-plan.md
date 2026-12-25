@@ -832,7 +832,7 @@ resident briefing IRQ within the same PRG.
 | Overlay manager | `$1A10-$1BFE` used, **1 byte** at `$1BFF` |
 | Loader tail | `$1CF5-$1CFF`, **11 bytes** |
 | S1 while TITLE runs | **158 bytes** outside its loaded image |
-| Bank 1 | **44,533 bytes** free, including the range from `$9300` |
+| Bank 1 | **39,413 bytes** free (2.0: `$9400-$A7FF` holds the sky, `sky.asm`) |
 | TITLE streams | `build.py` cuts the image into seven independently packed streams, each as long as its hole: 687 bytes at `$FC51-$FEFF` (full), 512 at `$3400` (the phasor path pages, full), 760 at `$4478` (bitmap matrix rows, full), 799 of 800 at `$4878` (hidden text rows 3-22, restored by `TITLEEXTRAUNPACK` incl. the `$11` and `$BE` edge rows), 160 at `$75E0` (full), 95 of 96 at `$1F79` (the dead EXIT code), 29 of 69 at `$1D14` (the dead START saves: **40 bytes** free) |
 
 The JS DMA checks compare seven aligned title frames with the C64 bitmap,
@@ -859,3 +859,4 @@ The outer packer (step 7) and the second display (step 10) are built, not as pla
 - The display is refreshed by polling the game's state, not updated where the game draws.
 
 Details: "Version 2.0" in `c128-game/README.md`. Still open: step 11, the cover.
+The sun and the planet (#5) and the gray stars (#6) are in too: bank 1 `$9400-$A7FF`, run in the fighters' shape slots.

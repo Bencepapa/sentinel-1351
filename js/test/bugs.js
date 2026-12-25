@@ -211,9 +211,11 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT}) {
 
   // ---- #21: the fighter slots after a reset ------------------------------------
   {
-    const F = fresh();
+    // (V2SKY an RTS: the sky, v2.js, does not take the slots before they are compared)
+    const kf = boot('game', 'trace'), F = kf.m.ram; F[kf.p.symbols.V2SKY] = 0x60; run(kf.m, kf.hooks, 80);
     for (const [kind, fill] of [['enemy proton', 'proton'], ['type 3 fight', 'type3']]) {
       const k = boot('game', 'trace'), m = k.m, B = m.ram, T = k.p.symbols;
+      B[T.V2SKY] = 0x60;
       m.dma = true; run(m, k.hooks, 80);
       if (fill === 'proton') for (let i = 0; i < 128; i++) B[0x6000 + i] = (i * 37 + 11) & 255;   // the borrowed $6000-$607F
       else { for (let i = 0; i < 8 * 64; i++) B[0x6000 + i] = B[T.TSH3 + i]; B[T.SHLT] = B[T.SQTYPE] = B[T.ETYPE] = 3; call(m, T.GTYPE); }

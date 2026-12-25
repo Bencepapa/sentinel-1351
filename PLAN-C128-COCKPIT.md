@@ -15,10 +15,13 @@ Updated 2026-12-25. **Version 2.0, first part** (branch `v2-work`; not tried in 
   went on in hyperspace and ended as three fighters in the meteors' red. A jump now stops it (`V2JUMP`).
 - **White points left on the radar** (note 2): an explosion cut off by opening the map left its points on
   the cockpit's art. It is now erased first (`V2EXSTOP`).
-- **The PRG is packed** (`c128-game/boot.asm`): 46,081 bytes instead of 58,113, about 12 KB free for more
+- **The PRG is packed** (`c128-game/boot.asm`): 48,897 bytes instead of 58,113, about 9 KB free for more
   packed data (the cover). Boot takes about 1.4 s.
 - **The second display** (#7, #1): the star cluster, the ship's systems, the HUD's numbers and the message
   row on the 80-column screen, always current; the key list during the title.
+- **Gray stars** (#6), as fixed colours, and **the sun and the planet** in the 3D view (#5) until a fight
+  begins; steering turns them out of the view and round. Key E: the original look and back.
+- **Heights on the radar** (#4): each ship's H on a stem, up or down from our plane.
 
 See "Version 2.0" in [`c128-game/README.md`](c128-game/README.md).
 

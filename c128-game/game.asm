@@ -832,9 +832,11 @@ g_ac9:  RTS
 ; original takes about 3 frames a step: here 8 points a frame. Then the fighters.
 ARRSTEP:LDA ARRFX
         BNE g_as0
-        RTS
+g_asr:  RTS
 g_as0:  CMP #$01
         BNE g_as3
+        LDX $D012       ; (it takes ~30 lines: from line 128 on, the next frame)
+        BMI g_asr
         LDX #23         ; the start: around each place ($1B19), with its sound ($1C58)
 g_as1:  TXA
         LSR A
@@ -954,7 +956,7 @@ ARDRAW: STA ARK
         LDY #$00
         JMP ARROWS      ; (the helpers' padding, $5258)
 g_ad9:  RTS
-        .BYTE 0,0,0,0,0,0 ; (free: ARREND stays at $5B21)
+        .BYTE 0         ; (free: ARREND stays at $5B21)
 
 ; The fighters ($1B60-$1B92, $1C24-$1C55): at least 3 ships, one group, the dogfight
 ; and the warning.
@@ -3424,43 +3426,49 @@ g_tk2:  LDA #$00
         JMP TKILL
 g_tk8:  LDA #$03        ; the view orange ($BA99 $08)
         STA TPF
-        LDA #$08
-        STA HCOLV
         JMP TCOL0
 g_tk9:  RTS
 
-; The view's colour RAM, rows 4-16, to HCOLV, a row at a time while there is time; then
-; the rings (TPF 3) or the end (TPF 5).
-TCOL0:  LDA #$00
-        STA TPCR
-        LDA #$A0
+; The view's colour RAM, rows 4-16, a row at a time while there is time: orange (TPF 3),
+; then the rings; or COLORDATA's own colours again (TPF 5), and the end.
+TCOL0:  LDA #$A0
         STA TPCP
         LDA #$D8
         STA TPCP+1
         RTS
-TCOL:   LDA #38        ; one more bounded row after the base input hook
+TCOL:   LDA #38
         JSR TLATE
         BCS g_tc9
-        LDA TPCR
-        CMP #13
-        BCS g_tc5
         LDA TPCP
+        CMP #$A8        ; (row 17 begins at $DAA8; no other row at $xxA8)
+        BEQ g_tc5
         STA CDST
+        STA CSRC
         LDA TPCP+1
         STA CDST+1
-        LDA HCOLV
+        SEC
+        SBC #$A8        ; ($D800 - COLORDATA)
+        STA CSRC+1
         LDY #39
+        LDA TPF
+        CMP #$05
+        BEQ g_tc2
+        LDA #$08
 g_tc1:  STA (CDST),Y
         DEY
         BPL g_tc1
-        CLC
-        LDA TPCP
+        BMI g_tc3
+g_tc2:  LDA (CSRC),Y
+        STA (CDST),Y
+        DEY
+        BPL g_tc2
+g_tc3:  CLC
+        LDA CDST
         ADC #40
         STA TPCP
-        BCC g_tc2
+        BCC TCOL
         INC TPCP+1
-g_tc2:  INC TPCR
-        JMP TCOL
+        BNE TCOL
 g_tc5:  LDA TPF         ; done
         CMP #$03
         BNE g_tc6
@@ -3540,8 +3548,6 @@ TRNEXT: CLC             ; the next ring: 6 more
         JMP TRING0
 g_tn1:  LDA #$05        ; over: the view's colours back (TCOL)
         STA TPF
-        LDA #$01
-        STA HCOLV
         JMP MSBLEND
 TRING0: LDA TPR         ; x = r, y = 0, d = 1 - r
         STA TRX
@@ -3656,7 +3662,7 @@ TPDX:   .BYTE 0
 TPDY:   .BYTE 0
 TPLIM:  .BYTE 0
 TPKX:   .BYTE 0
-TPCR:   .BYTE 0
+TPCR:   .BYTE 0         ; (free)
 TPCP:   .BYTE 0,0
 TPSP:   .BYTE 0
 

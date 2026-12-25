@@ -19,6 +19,7 @@ Draft compiled from the project notes (briefs/, FINDINGS.md, Codex-handover.md, 
 | F5 | difficulty menu from the title (5 levels, vertical joystick + fire) |
 | F7 | title: start; in play: abandon the mission and return to the title |
 | W | thrust (hold): speeds up, costs energy, brings the enemy closer (#25, since 2.0) |
+| E | the original look (white stars, no sun, no planet, the old radar marks) on/off, in an empty sector (#5, #6, since 2.0) |
 
 Itch page (`js/dist/itch.html`) and the debugger page (`js/dist/sentinel.html`) add:
 
@@ -43,6 +44,7 @@ The audio is silenced on pause, speed change, and leaving the page.
 - The energy flag is cleared on every new game, game over, victory and F7 restart.
 - The first 20 ticks' delay of the original is missing (open).
 - Hyperspace with the mouse (blue cursor): the vertical direction of the meteors and of the destination groups' positioning (their depth) is swapped (cursor down, meteors up), unlike the original; a joystick is as in the original (#29).
+- Since 2.0 the stars are gray towards the middle, and the sun and the planet are in the 3D view until a fight begins (#5, #6). The radar shows each ship's height: its H on a stem, up or down from our plane (#4). Key E gives the original look.
 - Known test: `game: in a fight the splits' colours change off the screen` fails in the full suite (2 late $D020 writes); not visible in play.
 
 ## Fixes of original bugs in the port

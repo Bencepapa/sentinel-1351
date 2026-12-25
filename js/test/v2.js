@@ -1,6 +1,7 @@
 'use strict';
 // Version 2.0: the packed PRG (boot.asm), thrust (#25), the two bugs of briefs/v10-test-notes.md
-// (red fighters after a jump, white points left on the radar) and the second display (#7, #1).
+// (red fighters after a jump, white points left on the radar), the second display (#7, #1), the gray
+// stars, the sun and the planet (#6, #5), the radar's heights (#4).
 module.exports = function ({boot, run, check, snap, PROGRAMS}) {
   const crypto = require('crypto'), Video = require('../src/video.js');
   const C128 = require('../src/machine.js').C128 || require('../src/machine.js');
@@ -91,6 +92,180 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
       if (!A[S.MAPSHOWN] || A[S.EXPL] || A[S.EXPL2] || A[S.EXPB] || A[S.EXPB2]) left += 1000;
     }
     check(before > 50 && !left && !over, `explosion cut by the map: ${before} bytes of the radar and the guns had its points, ${left} keep them`);
+  }
+
+  // ---- the gray stars, the sun and the planet (#6, #5: sky.asm) --------------------------------
+  {
+    const VIEW = 120, CELLS = 600;
+    const quiet = (x, y) => { const g = play(90), {A, S} = g;     // (the start sector is entered) nobody anywhere, the ship in sector x, y
+      for (let i = 0; i < 60; i++) if (A[S.M_STATE + i] < 0x80) A[S.M_STATE + i] = A[S.M_COUNT + i] = 0;
+      A[S.M_SELX] = x; A[S.M_SELY] = y; A[S.WTCNT] = 200; run(g.m, g.k.hooks, 40); return g; };
+    // what the VIC shows in the view's middle (line 140) and below it (line 205)
+    const watch = g => { const at = {}; const seen = {};
+      g.k.hooks.on('SPRGUNS', () => { seen.guns = {d17: g.m.vic[0x17], en: 0}; });
+      g.k.hooks.on('V2SKY', () => { seen.view = {en: g.m.vic[0x15], d17: g.m.vic[0x17], d1b: g.m.vic[0x1b], ptr: Array.from(g.A.subarray(0x47F8, 0x4800))}; });
+      return Object.assign(at, {seen}); };
+    const grays = A => new Set(A.subarray(0x3000 + VIEW, 0x3000 + VIEW + CELLS));
+    const same = g => { let n = 0; for (let i = VIEW; i < VIEW + CELLS; i++) if ((g.m.colorRam[i] & 15) !== g.A[0x3000 + i]) n++; return n; };
+
+    const shown = {}, sweep = new Set();
+    for (const [x, y] of [[4, 2], [5, 3], [3, 1], [6, 4], [4, 1], [2, 2], [0, 0], [9, 5]]) {
+      const g = quiet(x, y), w = watch(g); run(g.m, g.k.hooks, 3);
+      const v = w.seen.view; shown[x + ',' + y] = ((v.en & 0x6C) === 0x6C ? 'sun' : '') + (v.en & 0x10 ? v.d17 & 0x10 ? '+PLANET' : '+planet' : '');
+      sweep.add(w.seen.guns.d17);
+      if (x === 4 && y === 2) {
+        check(JSON.stringify([3, 5, 6, 2, 4].map(i => v.ptr[i])) === '[138,139,140,141,142]' && (v.d1b & 0x7C) === 0x6C,
+          'sky: the sun is sprites 3, 5, 6 and 2 behind the stars, the planet sprite 4');
+        // the picture shown is a whole one of bank 1's 16 (left: lit from there) every 8 frames
+        const all = [], turn = []; for (let n = 0; n < 32; n++) all.push(Buffer.from(g.m.ram1.subarray(0x9E00 + 64 * n, 0x9E40 + 64 * n)).toString('hex'));
+        for (let i = 0; i < 160; i++) { g.m.runFrame(); const n = all.indexOf(Buffer.from(g.A.subarray(0x6380, 0x63C0)).toString('hex')); if (n >= 0 && n !== turn[turn.length - 1]) turn.push(n); }
+        check(new Set(turn).size === 16 && turn.every((n, i) => n < 16 && (!i || n === (turn[i - 1] + 1) % 16)), `sky: the planet turns, 16 pictures in order (${turn.length} in 160 frames)`);
+        snap(g.m, 'v2-sky');
+      }
+    }
+    check(shown['4,2'] === 'sun+PLANET' && shown['5,3'] === 'sun+PLANET' && shown['3,1'] === 'sun+planet' && shown['6,4'] === 'sun+planet' &&
+      shown['4,1'] === 'sun+planet' && shown['2,2'] === 'sun' && shown['0,0'] === 'sun' && shown['9,5'] === 'sun',
+      `sky: the sun everywhere, the planet from the 12 sectors around it, large next to it (${JSON.stringify(shown)})`);
+
+    check([...sweep].every(v => (v & 0x88) === 0x80), `sky: below the view the right gun and the radar's sweep have their own height again, with the large planet too ($D017 ${[...sweep].map(v => v.toString(16))})`);
+
+    // steering: they move as far as the stars are moved, out of the view, and come round again
+    {
+      const f = quiet(4, 2), B = f.A, T = f.S, ww = watch(f); let sum = 0, gone = 0, back = 0, wrong = 0, n = 0;
+      const turned = () => B[T.SKH] | B[T.SKHH] << 8;
+      f.k.hooks.on('SKY', () => { sum += (B[T.SHX] << 24 >> 24) * 2; });       // (screen pixels: a star's point is 2 wide)
+      for (let i = 0; i < 25; i++) { f.m.mouse.x -= 4; f.m.runFrame(); }
+      for (; n < 1600 && !back; n++) {
+        B[T.WTCNT] = 200; if (n % 4 === 0) f.m.mouse.x -= 2; f.m.runFrame();   // (the crosshair glides back)
+        if (Math.abs(((turned() - sum) % 1024 + 1024 + 512) % 1024 - 512) > 4) wrong++;
+        const on = (ww.seen.view.en & 0x6C) !== 0;
+        if (!on) gone++; else if (gone > 100) back = n;
+      }
+      check(!wrong && gone > 100 && back, `sky: steering moves the sun as far as the stars; out of the view for ${gone} frames, round again after ${back} (${wrong} frames apart)`);
+      const v0 = quiet(4, 2), ys = []; const run2 = dy => { for (let i = 0; i < 30; i++) { v0.m.mouse.y += dy; v0.m.runFrame(); } run(v0.m, v0.k.hooks, 90); ys.push(v0.A[v0.S.SKV]); };
+      run2(3); run2(-3); run2(-3);
+      check(ys[0] > 55 && ys[2] < 35 && ys.every(v => v <= 94), `sky: up and down against the crosshair, inside the view (${ys})`);
+    }
+
+    // an approach: the sun is there, the blip on the radar too, and the shapes are back before the fight
+    {
+      const f = quiet(4, 2), B = f.A, T = f.S, c = B[T.M_SELY] * 10 + B[T.M_SELX], ww = watch(f);
+      B[T.M_STATE + c] = 2; B[T.M_COUNT + c] = 6;
+      const cpu = f.m.cpu, s = [cpu.pc, cpu.sp, cpu.p, cpu.x, cpu.a, cpu.y];
+      cpu.push(255); cpu.push(243); cpu.pc = T.SECTORIN; cpu.p |= 4; while (cpu.pc !== 0xFFF4) cpu.step(); [cpu.pc, cpu.sp, cpu.p, cpu.x, cpu.a, cpu.y] = s;
+      let sun = 0, frames = 0, blip = 0, noShape = 0, lateN = 0;
+      const line = () => f.m.read(0xD012) + (f.m.read(0xD011) & 0x80 ? 256 : 0);
+      let low = null; f.k.hooks.on('SPRGUNS', () => { low = {x: f.m.vic[8], y: f.m.vic[9], ptr: B[0x47FC], col: f.m.vic[0x2B] & 15, d1c: f.m.vic[0x1C], d1d: f.m.vic[0x1D], d17: f.m.vic[0x17], line: line()}; });
+      for (let i = 0; i < 4000 && !B[T.ALIVE]; i++) {
+        B[T.SHLD] = 30; f.m.mouse.x += i % 80 < 40 ? 1 : -1; f.m.runFrame(); lateN += late(f.m);
+        if (B[T.BLIPON] && !B[T.V2NEAR] && low) { frames++; if ((ww.seen.view.en & 0x6C) === 0x6C) sun++;
+          if (Math.abs(low.x - B[T.ESH]) > 4 || Math.abs(low.y - B[T.ESH + 1]) > 2 || low.ptr < 0x36 || low.ptr > 0x38 || low.col !== 3 || (low.d1c | low.d1d | low.d17) & 0x10) blip++; }
+        if (B[T.ALIVE] && B[T.SHLT] !== 2) noShape++;
+      }
+      check(frames > 300 && sun > 100 && blip <= 6 && !noShape && B[T.ALIVE] && lateN <= 6, `sky: approaching a squadron the sun is there (${sun} of ${frames} frames, steering takes it away), the blip on the radar is right (${blip} frames late), the fighters have their shapes at once (${lateN} late splits)`);
+    }
+
+    // the colours: through the map, a torpedo, and the switch
+    const g = quiet(4, 2), {m, A, S} = g, w = watch(g);
+    check([1, 11, 12, 15].every(c => grays(A).has(c)) && !same(g), 'stars: dark gray, gray, light gray and white from the middle outwards, no work for the processor');
+    press(g, 7, 5); run(m, g.k.hooks, 40);
+    const map = A[S.MAPSHOWN] && !(w.seen.view.en & 0x7C);
+    press(g, 7, 5); run(m, g.k.hooks, 60);
+    check(map && !A[S.MAPSHOWN] && !same(g) && (w.seen.view.en & 0x7C) === 0x7C, 'sky: gone while the map is open, then back, and so are the grays');
+    press(g, 7, 4); run(m, g.k.hooks, 20);
+    const flying = A[S.TPF] === 1 && !(w.seen.view.en & 0x68);
+    run(m, g.k.hooks, 200);
+    check(flying && !A[S.TPF] && !same(g) && (w.seen.view.en & 0x7C) === 0x7C, 'sky: a torpedo has its sprites to itself; after its blast the stars are gray again');
+    press(g, 1, 6); run(m, g.k.hooks, 30);
+    const off = !(w.seen.view.en & 0x7C) && grays(A).size === 1 && grays(A).has(1) && !same(g);
+    press(g, 7, 5); run(m, g.k.hooks, 40); press(g, 7, 5); run(m, g.k.hooks, 60);
+    const still = !(w.seen.view.en & 0x7C) && grays(A).size === 1 && !same(g);
+    press(g, 1, 6); run(m, g.k.hooks, 30);
+    check(off && still && (w.seen.view.en & 0x7C) === 0x7C && grays(A).size === 4 && !same(g), 'key E: the original look (white stars, nothing else), and back');
+    check(!A[S.OVRUN], `sky: ${A[S.OVRUN]} overruns so far`);
+
+    // a squadron comes in: its shapes are there before its ships, whatever its type
+    for (const type of [1, 2, 3]) {
+      const f = quiet(4, 2), B = f.A, T = f.S, wf = watch(f), c = B[T.M_SELY] * 10 + B[T.M_SELX];
+      const sky = B[T.SHLT] === 0x80;
+      B[T.M_STATE + c] = type; B[T.M_COUNT + c] = 3; B[T.MVON] = 0; f.m.cpu.x = c;
+      B[T.SQTYPE] = type; B[T.shpj] = 0x20; B[T.ARRFX] = 1;          // (what SQINCHK does)
+      let early = 0, n = 0;
+      while (!B[T.ALIVE] && n++ < 200) { f.m.runFrame(); if (B[T.ALIVE] && B[T.SHLT] !== type) early++; }
+      const at = T['TSH' + type], len = [0, 15, 7, 8][type] * 64;
+      check(sky && B[T.ALIVE] && !early && !(wf.seen.view.en & 0x0C) && Buffer.from(B.subarray(0x6000, 0x6000 + len)).equals(Buffer.from(B.subarray(at, at + len))),
+        `sky: gives the fighters of type ${type} their shapes back before they come in`);
+    }
+
+    // a game that ends while the slots are being filled: the next one fills them from the start
+    {
+      const f = quiet(4, 2), B = f.A, T = f.S;
+      B[T.v2i_l + 1] = 0x80; B[T.v2i_h + 1] = 0x61; B[T.SHLT] = 1; B.fill(0x22, 0x6000, 0x63C0);
+      run(f.m, f.k.hooks, 10);
+      for (let i = 0; i < T.NSTARS; i++) B[T.STARX + i] = B[T.STARY + i] = 0;      // (as after a reset: they are erased at 0, 0)
+      run(f.m, f.k.hooks, 50);
+      check(!f.m.stopped && B[T.SHLT] === 0x80 && Buffer.from(B.subarray(0x6000, T.SKYOR)).equals(Buffer.from(f.m.ram1.subarray(0x9400, 0x9400 + T.SKYOR - 0x6000))),
+        'sky: a load cut short (the end of a game) starts again from the beginning, and the stars without a place leave the code alone');
+    }
+
+    // what it costs
+    let lates = 0, over = 0, guns = 0;
+    for (const [x, y] of [[4, 2], [0, 0]]) {
+      const f = quiet(x, y);
+      f.k.hooks.on('SPRGUNS', () => { guns = Math.max(guns, f.m.read(0xD012)); });
+      for (let i = 0; i < 400; i++) { f.A[f.S.WTCNT] = 200; f.m.mouse.x += i % 23 - 11; f.m.mouse.y += i % 17 - 8; f.m.mouse.left = i % 30 < 20; f.m.runFrame(); lates += late(f.m); }
+      over += f.A[f.S.OVRUN];
+    }
+    check(!lates && !over && guns <= 214, `sky: steering and firing under the sun: ${lates} late split writes, ${over} overruns, the guns' sprites from line ${guns} (before 2.0: 214)`);
+  }
+
+  // ---- the radar's heights (#4: radar.asm), against the cockpit's own radar, which run.js holds to the original ----
+  {
+    const mk = name => { const k = boot(name, 'trace'); run(k.m, k.hooks, 60); return {k, m: k.m, A: k.m.ram, S: k.p.symbols}; };
+    const g = mk('game'), o = mk('cockpit');
+    const call = (x, a) => { const c = x.m.cpu; c.push(255); c.push(243); c.pc = a; c.p |= 4; let n = 0; const t = c.cycles;
+      while (c.pc !== 0xfff4 && n++ < 1e5) c.step(); return c.cycles - t; };
+    const px = (A, x, y) => A[0x6000 + (y >> 3) * 320 + (y & 7) + (x >> 2) * 8] >> (6 - 2 * (x & 3)) & 3;
+    const marks = A => { const out = []; for (let y = 130; y < 190; y++) for (let x = 32; x < 128; x++) if (px(A, x, y) === 3) out.push(x + ',' + y); return out.join(' '); };
+    const clear = A => { for (let y = 130; y < 190; y++) for (let x = 32; x < 128; x++) if (px(A, x, y) === 3) A[0x6000 + (y >> 3) * 320 + (y & 7) + (x >> 2) * 8] &= ~(3 << (6 - 2 * (x & 3))); };
+    let sd = 4711; const rnd = n => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return (sd >> 8) % n; };
+    let bad = '', shown = 0, up = 0, down = 0, slow = 0;
+    clear(g.A); const empty = g.A.slice(0x6000, 0x7F40);
+    for (let t = 0; t < 600 && !bad; t++) {
+      const near = t % 3 !== 0, off = t % 4 === 1, at = [];
+      for (let i = 0; i < 3; i++) at.push([near ? 0x8600 + rnd(0x540) : rnd(0x10000), near ? 0x8890 + rnd(401) - 200 : rnd(0x10000), near ? 0x8180 + rnd(0x980) : rnd(0x10000)]);
+      for (const {A, S} of [g, o]) {
+        clear(A);
+        for (let i = 0; i < 3; i++) { A[S.RBON + i] = 0; A[S.GSIZE + i] = 3;
+          [S.ENX, S.ENY, S.ENZ].forEach((b, j) => { A[b + 2 * i] = at[i][j] & 255; A[b + 2 * i + 1] = at[i][j] >> 8; }); }
+        A[S.LRMODE] = near ? 0 : 1; A[S.SYSHP + 1] = A[S.SYSHP + 2] = 9;
+        [0x86, 0x8A, 0x82, 0x8A].forEach((v, j) => { A[S.RXLO + j] = near ? v : [1, 0xFE, 1, 0xFE][j]; });
+      }
+      g.A[g.S.V2OFF] = off ? 1 : 0;
+      for (let n = 0; n < 6; n++) { slow = Math.max(slow, call(g, g.S.RADAR)); call(o, o.S.RADAR); }
+      const want = new Set();
+      for (let i = 0; i < 3; i++) {
+        const on = o.A[o.S.RBON + i], x = o.A[o.S.RBX + i], y = o.A[o.S.RBY + i];
+        if (on !== g.A[g.S.RBON + i] || (on && (x !== g.A[g.S.RBX + i] || y !== g.A[g.S.RBY + i]))) bad = `slot ${i} of ${at[i]}: not where the original's is`;
+        if (!on) continue;
+        shown++;
+        const dy = at[i][1] - 0x8890, rows = Math.min(12, Math.floor(near ? dy / 8 : (dy >> 8) / 8));
+        const end = Math.max(146, Math.min(180, y + 1 + rows));
+        if (end < y + 1) up++; else if (end > y + 1) down++;
+        const at1 = off ? y + 1 : end;               // the H's middle; the stem from our plane to 3 rows from it
+        for (const [j, r] of [[0, -1], [0, 0], [0, 1], [1, 0], [2, -1], [2, 0], [2, 1]]) want.add((x + j) + ',' + (at1 + r));
+        if (off) continue;
+        for (let r = end + 3; r <= y + 1; r++) want.add((x + 1) + ',' + r);
+        for (let r = y + 1; r <= end - 3; r++) want.add((x + 1) + ',' + r);
+      }
+      const seen = marks(g.A).split(' ').filter(Boolean);
+      const miss = [...want].filter(q => { const [x, y] = q.split(',').map(Number); return px(g.A, x, y) !== 3 && px(g.A, x, y) !== 2; });
+      if (seen.some(q => !want.has(q)) || miss.length) bad = bad || `case ${t}: ${seen.filter(q => !want.has(q)).slice(0, 4)} too many, ${miss.slice(0, 4)} missing`;
+    }
+    clear(g.A);
+    check(!bad && shown > 300 && up > 80 && down > 80 && Buffer.from(g.A.subarray(0x6000, 0x7F40)).equals(Buffer.from(empty)),
+      `radar (#4): the original's marks, as high above or below their place on our plane as the ship, a stem between (${shown} marks, ${up} up, ${down} down, close and long range), the box and the circle whole; key E: the original's marks${bad ? ' - ' + bad : ''}`);
+    check(slow < 6800, `radar: at most ${slow} cycles a pass, with the longest stems`);
   }
 
   // ---- the second display -------------------------------------------------------------------

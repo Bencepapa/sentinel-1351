@@ -14,6 +14,7 @@ BOOTRUN = $1300
 BSRC    = $FB           ; (the game's CSRC / CDST: START sets them before it uses them)
 BDST    = $FD
 BLEN    = $FA
+BLB1AT  = $0110         ; (common RAM, below the stack)
 BVDC    = $3000         ; the unpacked picture waits here: free until the image is unpacked
         * = BOOTAT
 BOOT:   SEI
@@ -126,7 +127,30 @@ bl_show:INX
         LDY #20
         JSR BLREG
         JMP bl_seg
-bl_game:LDA #$3F
+bl_game:LDA #<BOOTSPK   ; the sky's data (sky.asm), unpacked to the same place
+        LDX #>BOOTSPK
+        JSR BLSET
+        LDA #>BVDC
+        STA BDST+1
+        LDA #<BSKYEND
+        LDX #>BSKYEND
+        JSR BLUNPACK
+        LDA #>BVDC
+        STA BSRC+1
+        LDX #31         
+bl_b0:  LDA BLB1,X      ; goes to bank 1 by a loop in the memory both banks share
+        STA BLB1AT,X
+        DEX
+        BPL bl_b0
+        LDA #0
+        STA BSRC
+        STA BDST        ; (BOOTSKY is a page's start)
+        LDA #>BOOTSKY
+        STA BDST+1
+        LDX #BOOTSKYPAGES
+        LDY #0
+        JSR BLB1AT
+        LDA #$3F
         STA $FF00
         LDA #<BOOTGPK   ; the image, in place
         LDX #>BOOTGPK
@@ -145,6 +169,22 @@ bl_game:LDA #$3F
         AND #$7F        ; (bit 7 is the raster's when it is read)
         STA $D011
         JMP BOOTSTART
+BLB1:   LDA (BSRC),Y
+        STA BLEN
+        LDA #$7F        ; bank 1, all RAM
+        STA $FF00
+        LDA BLEN
+        STA (BDST),Y
+        LDA #$3E
+        STA $FF00
+        INY
+        BNE BLB1
+        INC BSRC+1
+        INC BDST+1
+        DEX
+        BNE BLB1
+        RTS
+BLB1END:                ; (at most 32 bytes)
 BLSET:  STA BSRC
         STX BSRC+1
         LDA #0

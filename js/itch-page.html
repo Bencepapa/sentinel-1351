@@ -50,10 +50,13 @@ body.touch.ingame #tpad { display: flex; }
 .tsmall { width: 100px; height: 46px; border-radius: 14px; }                    /* MAP, PROTON: rounded rectangles */
 #b-map { --tc: #ffd23f; }                                                       /* yellow: the map */
 #b-proton { --tc: #ffffff; }                                                    /* white: the proton torpedo */
-#tsys { display: flex; flex-direction: row; gap: 10px; pointer-events: none; }   /* PAUSE and >>: landscape: above PROTON, side by side */
+/* PAUSE, >> and 80 (the second display): small squares. Landscape: above PROTON, side by side, together as wide as
+   the buttons' column (112px), so that they stay off the picture */
+#tsys { --ts: 44px; display: flex; flex-direction: row; gap: 14px; pointer-events: none; }
+@media (orientation: landscape) { #tsys { --ts: 34px; gap: 5px; } #tsys .tbtn::after { inset: -4px -2px; } }
 @media (orientation: landscape) { body.touch.ingame { --tgap: 8px; } }                     /* the stack must fit the short landscape screen */
 @media (orientation: portrait) { #tsys { position: absolute; left: 0; bottom: calc(100% + 14px); } }   /* portrait: above the button row */
-.tsys { --tc: #a8a8a8; width: 46px; height: 40px; border-width: 3px; border-radius: 10px; font-size: 11px; letter-spacing: 0.02em; }
+.tsys { --tc: #a8a8a8; width: var(--ts); height: var(--ts); flex: none; border-width: 3px; border-radius: 10px; font-size: 11px; letter-spacing: 0.02em; }
 #b-fire { --tc: #ff4a3a; width: 88px; height: 88px; border-radius: 50%; border-width: 6px; font-size: 22px; letter-spacing: 0.04em; }
 /* ---- THE SECOND DISPLAY (the C128's 80-column chip): key V, or the 80 button on a touch screen ----
    A wide window: beside the game's picture, both as wide as half the room. Otherwise below it. */
@@ -67,7 +70,14 @@ body.vdc.ingame #vdc { display: block; width: var(--vw); }
   body.vdc.ingame #stage { flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding-left: var(--tcol, 0px);
     --vw: min(calc(var(--W) - var(--tcol, 0px)), calc((var(--H) - var(--ttop, 0px) - 6px) / 1.146)); }
 }
-@media (orientation: portrait) { body.vdc.touch.ingame #stage { justify-content: flex-start; } }
+/* upright, on a touch screen: the two pictures from the top, the buttons (--tall high) below them, never on them: at
+   thumb height where that is lower, and the pictures get narrower where the screen is too short for all of it */
+@media (orientation: portrait) {
+  body.vdc.touch.ingame { --tall: 146px; --tbot: max(14px, env(safe-area-inset-bottom, 0px));
+    --pw: min(var(--W), calc((var(--H) - var(--ttop) - 6px - 14px - var(--tall) - var(--tbot)) / 1.146)); }
+  body.vdc.touch.ingame #stage { justify-content: flex-start; --vw: var(--pw); }
+  body.vdc.touch.ingame #tpad { bottom: max(var(--tbot), min(var(--tlift), calc(var(--H) - var(--ttop) - 6px - 1.146 * var(--pw) - 14px - var(--tall)))); }
+}
 body.vdc.ingame #box { --gw: var(--vw); margin-left: 0; }
 #b-vdc { display: none; }
 body.c128 #b-vdc { display: block; }

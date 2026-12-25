@@ -172,7 +172,7 @@ behind the cockpit, including while closed; its world arrays are never scratch.
 | `$8000-$84FF` | Type-1 movement streams; resident F/D. |
 | `$8500-$A996` | Cockpit second code/state chunk; resident F/D/M/H. |
 | `$A997-$A99F` | Alignment padding. |
-| `$A9A0-$BFC2` | Map code/state; resident, world runs F/D/M/H. **`$AD97-$B3D2`** (1,596 bytes, the map program's own second-display code before 2.0) is `v2.asm`: thrust, the second display, two fixes; `build.py` prints what is free after it. |
+| `$A9A0-$BFC2` | Map code/state; resident, world runs F/D/M/H. **`$AD97-$B3D2`** (1,596 bytes, the map program's own second-display code before 2.0) is `v2.asm`: thrust, the second display, two fixes, the hooks of `sky.asm`; it is full (0 bytes free). |
 | `$BFC3-$BFFC` | Repair helper; resident M. |
 | `$BFFD-$BFFF` | Padding. |
 | `$C000-$CFF9` | High glue/hyperspace code and buffers; resident F/D/M/H. |
@@ -810,7 +810,49 @@ fire. A frame that is late already does nothing at all.
 Cells are 4 x 3 characters, and the icons keep to the map's outer side, so the planet has nine
 characters of its own (#1). Friendly bases are light blue, type 1 squadrons light gray.
 
+### Gray stars, the sun and the planet (#6, #5)
+
+- **Stars**: the view's colour RAM is a fixed picture (`sky.py`, `grays`): dark gray around the vanishing point,
+  then gray, light gray, white. A star's pixels take the colour RAM's colour, so it costs no time. `COLORDATA`
+  holds it, and every scene that recolours the view (map, bases, hyperspace) restores it from there; the
+  torpedo's blast does now too (`TCOL`).
+- **The sun**: four multicolour sprites (3, 5, 6 and 2), 96 x 84 pixels, behind the stars. Sprite 3 is the right gun too,
+  but only from line 194 down. **The planet**: sprite 4, drawn like the sun and lit from its side, 16 pictures of a turn in 2.5 s;
+  twice as large in the four sectors next to it, small in the 12 around those; not once it is lost.
+- **Turning**: both are far away, so steering moves them sideways exactly as far as it moves the stars (`SHX`), out of the view
+  and all the way round: 1024 pixels, about 8.5 s. Every sector has its own places to begin with (`sky.records`). Up and down they only
+  give way to the crosshair, by 43 lines: the sprites are set up from line 78 on, after the HUD, so none can begin above
+  line 93, and the stars' turning up or down has no end. Below, the view's last line cuts the sun off (`SKYEND`).
+- **While no fighters are about**: also during the approach to a squadron, until its distance is under 16 (the fight begins at
+  4); then sprite 4 is the blip on the radar and there is no planet. In a fight, a warp-in, the map, hyperspace and the bases the
+  sprites and their memory are needed. The torpedo borrows two: no sun while it flies.
+- **Memory**: `sky.asm` runs in the fighters' 15 shape slots (`$6000-$63BF`), idle without them: ten slots of code (2 bytes
+  free), four for the sun, one for the planet, whose pictures come from bank 1, 8 bytes a frame. `V2SKY` copies the slots from
+  bank 1, 64 bytes a frame; `SHLT` = `$80` marks them. `V2VICE` (the end of `SPRCROSS`) calls the code only while `V2BUSY` finds nothing
+  going on; otherwise the squadron's shapes are loaded again. What must last (the turn, the sector's record, some of
+  `v2.asm`'s variables) is in the unused ends of the two screens, `$47E8-$47F7` and `$4BE8-$4BF6`.
+- **Time**: about 20 lines of the view and the sprites' DMA. A shot's launch had no room for that (it already
+  ended at line 214, the guns begin at 194), so its path is made in parts of 12 points instead of 24 a frame. Under the sun a
+  launch now ends at line 214 at the latest too, and the path stays at least 8 points ahead of the shot. When the scanner starts in an approach
+  one frame's lower split can come a line late.
+- **Key E** switches the original look on and off (white stars, nothing else), in an empty sector. The enhanced
+  look is the default; for the other way round set `V2OFF` to 1 and leave out `sky.grays()` in `build.py`.
+- The boot code unpacks the sky's data after the second display's picture and copies it to bank 1 (`$9400-$A7FF`).
+
+### Heights on the radar (#4)
+
+`radar.asm` replaces the cockpit's `RADAR` ... `MKDY` at the same size (1 byte free, `RADAR_FREE`), after Elite's scanner:
+a ship is the original's H on a stem. The stem's foot is the ship's place on our plane, exactly where the original's mark is;
+an H above it is a ship higher than ours, below it a lower one. The stem stops a free row before the H; within 2 rows
+there is none. 8 units of height a row, inside the box, at most 12 rows down. Long range shows the groups' heights the same way (the two easy levels put all groups level).
+A pass erases and draws one ship and draws a second one again, because marks lie on one another more often now. It
+takes at most 34 lines at 2 MHz in a fight (the old one 27), so it does not begin after line 8 any more (before: 20): a
+late frame leaves it to the next. Key E: the original's marks.
+
 ### To check in VICE x128 (not done)
+
+The sun and the planet in several sectors, with shots, a torpedo, the map and a squadron coming in; key E;
+the stars' grays on a real palette. A frozen game a moment after the start would mean that bank 1 was not filled at boot.
 
 Cold LOAD and RUN with both windows open; the old BASIC text must go from the 80-column window without
 garbage; the map there against C='s map; a game over and a new game; the speed of a fight with W held.

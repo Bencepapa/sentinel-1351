@@ -13,6 +13,7 @@ module.exports = function adoptBank1(m, fresh, S) {
   const armed = (A[S.nov3 + 1] | A[S.nov3 + 2] << 8) !== S.VIEWWORK;
   const ranges = [[0x100, 0x100 + S.B1STUBLEN], [0x200, 0xC60], [0x1C10, 0x1D00],
     [S.MSUNPACK, S.ENDEVENTEND], [0x5258, 0x5300],
+    [S.g_tk8, S.TRING0], // the torpedo's colours (TCOL) and what moved with them: code only
     [0xA9A0, S.M_VX]]; // the map's code, with v2.asm where its second-display code was (its variables follow at M_VX)
   if (S.OVBASE !== undefined) ranges.push([S.OVBASE, S.OVEND]);
   for (const [s, e] of ranges) A.set(F.subarray(s, e), s);

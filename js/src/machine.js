@@ -208,7 +208,7 @@ var C128 = (function () {
 
   // A packed program (js/build.py's "boot": the C128 game, boot.asm) just loaded: run its boot
   // code at full speed on a machine of its own until it reaches 'entry', and take over what it
-  // made: the unpacked memory and the second display's picture. The program then starts at
+  // made: the unpacked memory (both banks) and the second display's picture. The program then starts at
   // 'entry' as if it had been loaded unpacked.
   P.unpack = function (boot, entry) {
     if (!boot) return;
@@ -220,6 +220,7 @@ var C128 = (function () {
       t.cpu.step();
     }
     this.ram.set(t.ram);
+    this.ram1.set(t.ram1);
     this.vdcRam.set(t.vdcRam);
     this.vdcReg.set(t.vdcReg);
     this.vdcIndex = t.vdcIndex;

@@ -12,6 +12,23 @@
 ; - The still parts (grid, labels, characters, the title's key list) are made by vdcscreen.py
 ;   and put into the VDC's RAM by the boot code (boot.asm) before the game starts.
 ;
+; variables in the text screen's unused end: counting this round: ships (V2NEH: high byte),
+; squadrons, enemy and friendly bases; V2SE, V2SEH: the last round's; the items' own
+V2NE    = $4BE8
+V2NS    = $4BE9
+V2NM    = $4BEA
+V2NB    = $4BEB
+V2NEH   = $4BEC
+V2SE    = $4BED
+V2SEH   = $4BF1
+V2A     = $4BF2
+V2L     = $4BF3
+V2T     = $4BF4
+V2C     = $4BF5
+V2G     = $4BF6
+V2TACC  = $47ED
+V2TN    = $4BF7
+V2NEAR  = $47EF         ; an approach is near its end (V2BUSY)
         * = V2BASE
 
 V2LAST  = 166           ; no item begins after this line (an item takes at most ~14)
@@ -26,6 +43,7 @@ V2WAIT: LDA $D012       ; (late: a shot's launch took the view's time; nothing m
         CMP #V2LATE
         BCS v2w_go
         JSR V2THRUST
+        JSR V2SKY
 v2w_lp: BIT $D011
         BMI v2w_go
         LDA $D012
@@ -33,8 +51,86 @@ v2w_lp: BIT $D011
         BCS v2w_go
         JSR V2STEP
         JMP v2w_lp
-v2w_go: LDA #V2GUNS
+v2w_go: LDA SHLT        ; the sun and the planet are shown: SKYEND waits
+        BPL v2w_g
+        JMP SKYEND
+v2w_g:  LDA #V2GUNS
         JMP WAITLN
+
+; ---- the sun and the planet (sky.asm, issue #5) --------------------------------
+; The end of SPRCROSS: the frame's sprites. The sky's code is in the fighters' shape slots.
+V2VICE: STA VICENA
+        LDA SHLT
+        BPL v2k_r
+        JSR V2BUSY
+        BNE v2k_d
+        JMP SKYAT
+v2k_d:  ASL SHLT        ; 0: the slots hold no type's shapes,
+        LDA #$20        ; and they are loaded again (GSHLOAD, SQTYPE's)
+        STA shpj
+v2k_r:  RTS
+; No fighters about, no map, no jump: 64 bytes a frame from bank 1 into the slots.
+V2SKY:  LDA SHLT
+        BMI v2k_r
+        BEQ v2i_c
+        JSR v2i_0       ; (some type's shapes are there: from the start, whatever stopped the last time)
+v2i_c:  LDA $D012
+        CMP #150
+        BCS v2k_r
+        JSR V2BUSY
+        BNE v2i_0
+        STA SHLT
+v2i_l:  LDA #$40        ; (B1GETY from 192: the pointers are 192 lower)
+        STA CSRC
+        STA CDST
+v2i_h:  LDA #$5F
+        STA CDST+1
+        CLC
+        ADC #SKYUP       ; (bank 1: SKYB1)
+        STA CSRC+1
+        LDX #1
+        LDY #192
+        JSR B1GETY
+        LDA CDST        ; (its high byte has moved on a page)
+        CLC
+        ADC #64
+        STA v2i_l+1
+        BCC v2k_r
+        LDX CDST+1
+        STX v2i_h+1
+        CPX #$63
+        BNE v2k_r
+        LDA #$80        ; all 15
+        STA SHLT
+v2i_0:  LDA #$40
+        STA v2i_l+1
+        LDA #$5F
+        STA v2i_h+1
+        RTS
+; Z set: nothing is going on. An approach to a squadron does not count until it is near: from
+; then on (distance 16 of the 4 where the fight begins) the fighters' shapes are needed.
+V2BUSY: LDX APPR
+        BEQ v2b_c
+        LDA DSTH
+        CMP #16
+        BCS v2b_k
+v2b_c:  STX V2NEAR
+v2b_k:  LDA shpj        ; (a squadron's shapes are being loaded: JSR, else BIT)
+        EOR #$2C
+        ORA V2NEAR
+        ORA ALIVE
+        ORA ALIVE+1
+        ORA ALIVE+2
+        ORA ARRFX
+        ORA EFON
+        ORA MAPSHOWN
+        ORA WIPE
+V2BLOCK:ORA HYPON
+        ORA HPEND
+        ORA MSSTATE
+        ORA OEFLAG
+        ORA ENDMODE
+        RTS
 
 ; ---- thrust ($FEA7, issue #25) ------------------------------------------------
 ; W held: a call costs 10 energy, takes RSPD ($F209) a step down from $41 to 5, raises the
@@ -44,13 +140,9 @@ v2w_go: LDA #V2GUNS
 ; faster, 1.75 at full speed (more star steps, fewer passes), 2 while it slows down. Not in
 ; hyperspace or a base's sequence ($BA), nor while approaching ($C6A9 never calls it).
 V2THRUST:
-        LDA APPR
-        ORA HYPON
-        ORA HPEND
-        ORA MSSTATE
-        ORA OEFLAG
-        ORA ENDMODE
-        ORA PAUSED
+        LDA PAUSED
+        ORA APPR
+        JSR V2BLOCK
         BEQ v2t_ok
         LDA V2THR       ; blocked: at rest again ($8928, $C7D9), unless the rush uses RSPD
         BEQ v2t_out
@@ -85,8 +177,8 @@ v2t_ok: LDA #$FD        ; W: column 1, row 1 ($FDE6)
         LDA CIA1PB
         LDX #$BF        ; (port 2's pots again)
         STX CIA1PA
-        AND #$02
         STA V2KEY
+        AND #$02
         BEQ v2t_on
         LDA V2THR       ; not held: slowing down, or nothing to do
         BEQ v2t_out
@@ -117,6 +209,7 @@ v2t_lp: JSR V2CALL
         JMP v2t_out
 ; A call.
 V2CALL: LDA V2KEY
+        AND #$02
         BNE v2c_up
         LDA #1          ; ($FEBB) the engine's noise waits
         STA ENGON
@@ -192,31 +285,23 @@ v2a_no: LDA #0
 ; cockpit's art for good: the map's wipe only clears the view's rows. Now it goes to its
 ; end, where the points are erased; the map does not hold that up (V2EXMAP). A = 0 after it.
 V2EXSTOP:
-        LDX #0
-        LDA EXPL
-        BEQ v2e_2
-        LDA EXPB
+        LDX #120        ; the second explosion's variables are 120 bytes after the first's
+v2e_lp: LDA EXPL,X
+        BEQ v2e_n
+        LDA EXPB,X
         BNE v2e_1
-        STX EXPL        ; (not begun)
-        BEQ v2e_2
-v2e_1:  LDA EXPEND      ; (erasing already)
-        BNE v2e_2
-        STX EXPI
-        STX EXPRUN
-        INC EXPEND
-v2e_2:  LDA EXPL2
+        STA EXPL,X      ; (not begun)
+        BEQ v2e_n
+v2e_1:  LDA EXPEND,X    ; (erasing already)
+        BNE v2e_n
+        STA EXPI,X
+        STA EXPRUN,X
+        INC EXPEND,X
+v2e_n:  TXA
         BEQ v2e_9
-        LDA EXPB2
-        BNE v2e_3
-        STX EXPL2
-        BEQ v2e_9
-v2e_3:  LDA EXPEND2
-        BNE v2e_9
-        STX EXPI2
-        STX EXPRUN2
-        INC EXPEND2
-v2e_9:  TXA
-        RTS
+        LDX #0
+        BEQ v2e_lp
+v2e_9:  RTS
 ; Z set: the explosion may work (no map, or only its points' erasing is left).
 V2EXMAP:LDA MAPSHOWN
         BEQ v2x_9
@@ -658,25 +743,13 @@ V2PF:   .BYTE V2PLCH,V2PLCH+9,V2PLCH+18,V2PLCH+27,V2PLCH+36
 V2I:    .BYTE V2ITEMS-1 ; the item done last
 V2AT:   .BYTE $FF       ; the ship's sector, the target
 V2TO:   .BYTE $FF
-V2NE:   .BYTE 0         ; counting this round: ships, squadrons, enemy and friendly bases,
-V2NS:   .BYTE 0
-V2NM:   .BYTE 0
-V2NB:   .BYTE 0
-V2NEH:  .BYTE 0         ; (the ships' high byte)
-V2SE:   .BYTE 0,0,0,0   ; the last round's
-V2SEH:  .BYTE 0
-V2A:    .BYTE 0
-V2L:    .BYTE 0
-V2T:    .BYTE 0
-V2C:    .BYTE 0
-V2G:    .BYTE 0
 V2K:    .BYTE 0
 V2N:    .BYTE 0
 V2Y:    .BYTE 0
 V2F:    .BYTE 0
 V2THR:  .BYTE 0         ; thrust: held or slowing down
+V2OFF:  .BYTE 0         ; 1: the original look (key E)
+V2ROW:  .BYTE 0         ; rows of colours still to change
 V2RUSH: .BYTE 0         ; STARTK's: APPR or thrust
 V2KEY:  .BYTE 0
-V2TACC: .BYTE 0
-V2TN:   .BYTE 0
 V2END:

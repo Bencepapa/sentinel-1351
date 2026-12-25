@@ -11,8 +11,9 @@ module.exports = function ({boot, run, check}) {
     return {m, s, r: m.ram};
   }
 
-  function call(m, address) {
-    const c = m.cpu, saved = [c.pc, c.sp, c.p];
+  function call(m, address, x) {
+    const c = m.cpu, saved = [c.pc, c.sp, c.p, c.a, c.x, c.y]; // (all: the frame may end inside any routine)
+    if (x !== undefined) c.x = x;
     c.push(0xFF);
     c.push(0xF3);
     c.pc = address;
@@ -22,7 +23,7 @@ module.exports = function ({boot, run, check}) {
       else c.step();
     }
     if (c.pc !== 0xFFF4) throw Error('Mission message fixture did not return');
-    [c.pc, c.sp, c.p] = saved;
+    [c.pc, c.sp, c.p, c.a, c.x, c.y] = saved;
   }
 
   function row(r, s) {
@@ -130,10 +131,11 @@ module.exports = function ({boot, run, check}) {
     r[s.M_SELX] = r[s.M_SELY] = 0;
     r[s.M_STATE] = r[s.M_COUNT] = r[s.SQCOUNT] = 1;
     r[s.M_STATE + 1] = 1;
-    m.cpu.x = 0;
-    call(m, s.KILL);
+    call(m, s.KILL, 0);
     m.runFrame();
     let late = lateWrites(m);
+    let extra = 0;
+    if (row(r, s) !== 'SECTOR CLEARED CAPTAIN') { extra = 1; m.runFrame(); late += lateWrites(m); } // (this frame's or the next one's step)
     const first = row(r, s);
     r.fill(0, s.SYSHP, s.SYSHP + 8);
     r[s.SYSHP + 1] = 1;
@@ -147,7 +149,7 @@ module.exports = function ({boot, run, check}) {
       tracking ||= !!r[s.MSGFINE];
     }
     check(warning.includes('GORGANITOR APPROACH') && first === 'SECTOR CLEARED CAPTAIN' &&
-      damaged === 1 && opened === 26 && !tracking && !late && !r[s.OVRUN],
+      damaged === 1 && opened + extra === 26 && !tracking && !late && !r[s.OVRUN],
       `mission messages: clear replaces approach, damage replaces clear, map opens on schedule (damage ${damaged}, map ${opened}, ${late} late splits, ${r[s.OVRUN]} OVRUN)`);
   }
 
@@ -156,8 +158,7 @@ module.exports = function ({boot, run, check}) {
     r[s.M_SELX] = r[s.M_SELY] = 0;
     r[s.M_STATE] = r[s.M_COUNT] = r[s.SQCOUNT] = 1;
     r[s.M_STATE + 1] = 1; // another enemy sector keeps the victory screen out
-    m.cpu.x = 0;
-    call(m, s.KILL);
+    call(m, s.KILL, 0);
     let seen = -1, opened = -1;
     for (let i = 0; i < 60; i++) {
       m.runFrame();
@@ -176,8 +177,7 @@ module.exports = function ({boot, run, check}) {
     r[s.M_SELX] = r[s.M_SELY] = r[s.CURG] = 0;
     r[s.M_STATE] = r[s.GSIZE] = 1;
     r[s.M_COUNT] = r[s.SQCOUNT] = 4;
-    m.cpu.x = 0;
-    call(m, s.KILL);
+    call(m, s.KILL, 0);
     for (let i = 0; i < 5; i++) m.runFrame();
     const before = r.slice(s.LRROW, s.LRROW + 40);
     r[s.GSEL] = 0;

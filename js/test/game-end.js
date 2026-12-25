@@ -164,6 +164,7 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
 
   for(const planet of [false,true]){
     const k=ready(),n=k.m,B=n.ram,T=k.p.symbols;
+    B[T.V2SKY]=0x60; // (RTS: the sky does not take the fighters' slots again; v2.js tests that)
     n.setBreak(T.frame,true);for(let f=0;f<3&&n.cpu.pc!==T.frame;f++)n.runFrame();
     const stackAtStart=n.cpu.sp;n.setBreak(T.frame,false);
     if(planet){B[T.M_DEAD+4]=1;call(n,T.ENDARM);}

@@ -5,11 +5,11 @@
 // and a reset restores the streams and enters TITLE.
 module.exports = function ({boot, run, check, fs, path, OUT}) {
   const call = (m, a, x) => {
-    const c = m.cpu, saved = [c.pc, c.sp, c.p, c.x];
+    const c = m.cpu, saved = [c.pc, c.sp, c.p, c.x, c.a, c.y]; // (all: the frame may end inside any routine)
     c.push(255); c.push(243); c.pc = a; c.p |= 4; if (x !== undefined) c.x = x;
     let n = 0; while (c.pc !== 0xfff4 && n++ < 5e6) { c.step(); if (c.jam) throw Error(c.jam); }
     if (n >= 5e6) throw Error('call did not return: ' + a.toString(16));
-    const carry = c.p & 1; [c.pc, c.sp, c.p, c.x] = saved; return carry;
+    const carry = c.p & 1; [c.pc, c.sp, c.p, c.x, c.a, c.y] = saved; return carry;
   };
   const late = m => { let n = 0; for (let i = 0; i < m.vicLog.length; i += 4) { const l = m.vicLog[i], cy = m.vicLog[i + 1], r = m.vicLog[i + 2];
     if ((r === 32 || r === 33) && ((l >= 50 && l <= 76) || (l >= 230 && l <= 245)) && cy >= 16 && cy <= 55) n++; } return n; };

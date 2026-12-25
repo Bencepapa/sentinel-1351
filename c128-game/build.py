@@ -48,6 +48,7 @@ sys.path.insert(0, os.path.join(ROOT, 'c128-map'))
 import build as map_build                          # noqa: E402
 sys.path.insert(0, HERE)
 import vdcscreen                                   # noqa: E402
+import sky
 
 LOAD = 0x1C01
 ENTRY = 0x1D00
@@ -153,6 +154,8 @@ START_FREE = 69         # 72 bytes of saves less the JMP
 START_NEW = ('        JMP g_st1       ; (game) no return to BASIC: the caller\'s state is not saved\n'
              'CKSTARTFREE:.BYTE ' + ','.join(['0'] * START_FREE) + '\ng_st1:\n')
 
+RADAR_FREE = 1          # what radar.asm leaves of the 415 bytes: SHOWTG keeps its address
+
 PATCHES_COCKPIT = [
     ('        JSR SECSTART    ; a squadron in the sector (c128-game: the map\'s start sector)\n',
      '        JSR GAMEINIT    ; (game) the world and the start sector\n'),
@@ -229,6 +232,14 @@ PATCHES_COCKPIT = [
     ('        LDA MAPSHOWN\n        BNE scm\n', '        LDA MAPSPR      ; (game)\n        BNE scm\n'),
     ('        LDA MAPSHOWN    ; the map open: the pointer (if a mouse), the planet\n        BEQ scv\n',
      '        LDA MAPSPR      ; (game) the map open: the pointer (if a mouse), the planet\n        BEQ scv\n'),
+    # 2.0: a shot's path is made in smaller parts, over more frames: a launch took the 3D view's whole
+    # time (to line 214, over the guns' line) and had none for the sun. The shot stays 8 points behind.
+    ('lgmake: LDA #24\n', 'lgmake: LDA #12         ; (game)\n'),
+    # 2.0 (sky.asm): the sun and the planet, at SPRCROSS's end; its sprite 2 is behind the bitmap
+    ('        ORA EVIS\n        ORA EFVIS\n        STA VICENA\n        RTS\n\n; Below the 3D view',
+     '        ORA EVIS\n        ORA EFVIS\n        JMP V2VICE      ; (game)\n        NOP\n\n; Below the 3D view'),
+    ('        LDA $D01B       ; (behind the map\'s lines and icons while it is open)\n        AND #$8F\n',
+     '        LDA $D01B       ; (behind the map\'s lines and icons while it is open)\n        AND #$8B        ; (game) and sprite 2 in front again\n'),
     # in hyperspace the meteors' sprites after the crosshair's (HSPRC)
     ('        JSR SPRCROSS    ; the crosshair\n', 'sprcj:  JSR SPRCROSS    ; (game) the crosshair (HSPRC, the meteors, in hyperspace)\n'),
     # no burst over the open map (MAPOPEN stops them; a shot reaching the ship started one)
@@ -311,6 +322,12 @@ def assemble():
     """The joined source assembled: (chunks, symbols). Also used by js/build.py."""
     read = lambda *p: open(os.path.join(ROOT, *p), encoding='ascii').read()
     cockpit = patch(read('c128-gui', 'cockpit', 'cockpit.asm'), PATCHES_COCKPIT, 'cockpit')
+    # 2.0: the radar with the ships' heights (radar.asm, issue #4), at the size of the cockpit's own
+    first, last = cockpit.index('\nRADAR:  LDY RSLOT\n') + 1, cockpit.index('\nSHOWTG: ') + 1
+    cockpit = (cockpit[:first] + read('c128-game', 'radar.asm') +
+               'RADARFREE:' + ('.BYTE ' + ','.join(['0'] * RADAR_FREE) if RADAR_FREE else '') + '\n' + cockpit[last:])
+    # (a pass is longer, up to ~40 lines: begun later than line 8 it could reach the first split)
+    cockpit = patch(cockpit, [('        CMP #20         ; (it takes up to ~26 lines)\n', '        CMP #8          ; (game: up to ~40 lines)\n')], 'radar time')
     mapsrc = patch(read('c128-map', 'map.asm'), PATCHES_MAP, 'map').replace('SHIPDEAD', 'SHIPLOST') + MAP_EXTRA
     mapsrc = patch(mapsrc, [('        STA DEAD,X\n        CPX #4\n',
                               '        JSR ENDPLANETFLAG\n        CPX #4\n')], 'planet end hook')
@@ -449,6 +466,7 @@ MNEXTRA:''')
         source += '\n' + read('c128-game', 'overlay.asm')
         source += '\n' + title_source(read)
         source += '\nV2BASE = $%04X\n' % V2BASE + read('c128-game', 'v2.asm').replace('; V2TABLES (vdcscreen.py)', vdcscreen.tables(HUDSEC - 0x4800))
+        source += '\nSKYB1 = $%04X\nSKYDC = $%04X\nSKYUP = $%02X\nSKYPH = $%02X\nSKYSH = $%02X\n' % (sky.SKYB1, sky.SKYDC, (sky.SKYB1 >> 8) - 0x60, (sky.SKYPB >> 8) - 1, (sky.SKYSB >> 8) - 1) + read('c128-game', 'sky.asm')
         LISTING.clear()
         chunks, symbols = asm(source, LISTING)
         end = CODE2 + len(chunks[CODE2])
@@ -709,7 +727,7 @@ def ending_source(source, read):
          'SECTORNOTICE','GROUPNOTICE','MISSIONHIT','MISSIONREPAIRED','STARTPLOT','NOTICEREQUEST','BASEMESSAGE',
          'TRACKNOTICE','APPROACHNOTICE','ENTERNOTICE','HREAD','HREADCLEAR','EMPTYROW',
          'SCANROW','SCANZEROX','SCANZEROY','OESET','OEIN','OEFRAME','CLOCKDIV','ENDMODE',
-         'OETPH','OEZPMID','OEZPTAIL','HJFLIP','V2WAIT','V2RUSH','V2EXMAP','V2EXMAP2','V2EXSTOP','V2JUMP','V2ARREND','V2TITLE'))
+         'OETPH','OEZPMID','OEZPTAIL','HJFLIP','V2WAIT','V2VICE','V2OFF','V2RUSH','V2EXMAP','V2EXMAP2','V2EXSTOP','V2JUMP','V2ARREND','V2TITLE'))
     _, sym = asm(source+'\n'+placeholder)
     packed_ranges, used = [], set()
     readonly = [(0xE960,0xEA16), (sym['MSUNPACK'],sym['MSPOS']),
@@ -945,7 +963,7 @@ def lz_cut(packed):
     return best
 
 
-def pack_prg(image, start):
+def pack_prg(image, start, sky_image):
     """The distributed PRG's bytes from $1C01: boot.asm, the second display's picture and the
     load image, both packed. Everything it unpacks is checked here."""
     with open(os.path.join(HERE, 'boot.asm'), encoding='ascii') as f:
@@ -960,20 +978,22 @@ def pack_prg(image, start):
     segments.append(0xFE)
     assert len(segments) < 256
     loader = loader.replace('; BLSEGS (build.py)', 'BLSEGS: .BYTE ' + ','.join(map(str, segments)))
-    game_packed, picture_packed = lz_pack(image), lz_pack(picture)
+    game_packed, picture_packed, sky_packed = lz_pack(image), lz_pack(picture), lz_pack(sky_image)
     cut, plain = lz_cut(game_packed)
     game_packed = game_packed[:cut]
     tail = image[plain:]                        # not packed: it ends up exactly in its place
     known = {'BOOTAT': BOOTAT, 'BOOTIMG': 0, 'BOOTVPK': 0, 'BOOTGPK': 0, 'BOOTGEND': LOAD + plain, 'BOOTPAGES': 1,
-             'BOOTMSRC': 0, 'BOOTMDST': 0, 'BVDCEND': 0x3000 + len(picture), 'BOOTSTART': start}
+             'BOOTMSRC': 0, 'BOOTMDST': 0, 'BVDCEND': 0x3000 + len(picture), 'BOOTSTART': start,
+             'BOOTSPK': 0, 'BSKYEND': 0x3000 + len(sky_image), 'BOOTSKY': sky.SKYB1, 'BOOTSKYPAGES': len(sky_image) >> 8}
 
     def assembled():
-        text = '\n'.join(f'{k} = ${v:04X}' if k != 'BOOTPAGES' else f'{k} = {v}' for k, v in known.items())
+        text = '\n'.join(f'{k} = ${v:04X}' if not k.endswith('PAGES') else f'{k} = {v}' for k, v in known.items())
         return asm(text + '\n' + head.replace('BOOTIMG:\n', '') + loader)[0]
     code = assembled()
     known['BOOTIMG'] = BOOTAT + len(code[BOOTAT])
     known['BOOTVPK'] = known['BOOTIMG'] + len(code[0x1300])
-    game_at = known['BOOTVPK'] + len(picture_packed)
+    known['BOOTSPK'] = known['BOOTVPK'] + len(picture_packed)
+    game_at = known['BOOTSPK'] + len(sky_packed)
     # The image's packed bytes move up by whole pages, so that the tail ends where the image does.
     gap = -(game_at + len(game_packed) + len(tail) - LOAD - len(image)) & 255
     game_at += gap
@@ -985,17 +1005,18 @@ def pack_prg(image, start):
     known['BOOTMSRC'], known['BOOTMDST'] = top << 8, (top + pages) << 8
     code = assembled()
     assert len(code[0x1300]) <= 512, 'the loader outgrows two pages'
-    assert BOOTAT + len(code[BOOTAT]) == known['BOOTIMG'] and known['BVDCEND'] <= (game_at >> 8) + pages << 8, 'boot layout'
-    assert known['BOOTVPK'] + len(picture_packed) <= 0x3000, 'the packed picture lies where it is unpacked to'
+    assert BOOTAT + len(code[BOOTAT]) == known['BOOTIMG'] and known['BVDCEND'] <= known['BOOTGPK'], 'boot layout'
+    assert known['BOOTSPK'] + len(sky_packed) <= 0x3000, 'the packed picture lies where it is unpacked to'
+    assert lz_check(sky_packed, len(sky_image), known['BOOTSPK'], 0x3000) == sky_image
     assert lz_check(picture_packed, len(picture), known['BOOTVPK'], 0x3000) == picture
     assert lz_check(game_packed, plain, known['BOOTGPK'], LOAD) + tail == image
     assert known['BOOTGPK'] + len(game_packed) == LOAD + plain
     line = str(BOOTAT).encode('ascii')
     stub = bytes(((LOAD + 2 + 2 + 1 + len(line) + 1) & 255, LOAD >> 8, 10, 0, 0x9E)) + line + b'\0\0\0'
     assert len(stub) <= BOOTAT - LOAD
-    prg = stub.ljust(BOOTAT - LOAD, b'\0') + code[BOOTAT] + code[0x1300] + picture_packed + bytes(gap) + game_packed + tail
+    prg = stub.ljust(BOOTAT - LOAD, b'\0') + code[BOOTAT] + code[0x1300] + picture_packed + sky_packed + bytes(gap) + game_packed + tail
     print(f'packed PRG: ${LOAD:04X}-${LOAD + len(prg) - 1:04X}, {len(prg) + 2} bytes ({len(image) + 2} unpacked): boot '
-          f'{len(code[BOOTAT]) + len(code[0x1300])}, second display {len(picture_packed)} of {len(picture)}, game {len(game_packed)} + {len(tail)} plain; '
+          f'{len(code[BOOTAT]) + len(code[0x1300])}, second display {len(picture_packed)} of {len(picture)}, sky {len(sky_packed)} of {len(sky_image)}, game {len(game_packed)} + {len(tail)} plain; '
           f'{0xFF00 - LOAD - len(prg)} bytes left for more packed data')
     return prg
 
@@ -1051,6 +1072,8 @@ def main():
         fixed = json.load(f)
     for name, address in fixed.items():
         assert symbols.get(name) == address, f'fixed symbol {name} moved from ${address:04X}'
+    sky_image = sky.image(bytes(chunks.pop(symbols['SKYAT'])))      # it runs in the fighters' slots; bank 1 keeps it
+    assert symbols['SKYAT'] == 0x6000 and symbols['B1TITLE'] + symbols['TITLEPAGES'] * 256 <= sky.SKYB1
     if set(chunks) != {ENTRY, CODE2, MAPCODE, GLUE, HIGH, HIGH2, 0x0C60, 0xE960, 0x3D60, 0x3BD8, 0x3768, 0x3BC0, 0x2CDE, 0x2FEE, 0x33E8, 0x28D7, 0xBFC3, 0x3BD1, 0x3681, 0x0200, 0x1C10, 0x5258,
                        0x0100, 0x2D, symbols['B1INITAT'], symbols['OVBASE'], ENDPKG, symbols['TITLEPKG'], V2BASE}:
         raise SystemExit(f'unexpected assembly chunks: {[hex(c) for c in chunks]}')
@@ -1059,6 +1082,7 @@ def main():
             raise SystemExit(f'code from ${start:04X} ends at ${start + len(chunks[start]):04X}, past ${limit:04X}')
     assert symbols['M_V2HOLE'] == V2BASE and symbols['M_CURSOR'] == V2BASE + V2SIZE and symbols['HUDSEC'] == HUDSEC
     assert len(chunks[V2BASE]) <= V2SIZE, f'v2.asm is {len(chunks[V2BASE]) - V2SIZE} bytes too long'
+    assert all(symbols[n + '2'] - symbols[n] == 120 for n in ('EXPL', 'EXPB', 'EXPEND', 'EXPI', 'EXPRUN')), 'V2EXSTOP'
     assert HIGH2 + len(chunks[HIGH2]) == 0xE960
     assert symbols['ENDCOREEND'] <= 0x0C60
     assert symbols['CLOCKEND'] <= symbols['HENGARM'] < symbols['HENGEND'] <= symbols['ENDCOREEND']
@@ -1157,6 +1181,7 @@ def main():
     for address, data in chunks.items():
         if address not in (HIGH2, 0xE960, 0x0C60, 0x0200, 0x0100, symbols['OVBASE'], ENDPKG, symbols['TITLEPKG']):
             p(address, data)
+    p(symbols['COLORDATA'] + sky.VIEW, sky.grays())     # the enhanced view is on (key E, sky.asm)
     p(symbols['ENDSTUBIMG'], chunks[0x0100])      # B1INIT copies it to $0100
     # B1INIT copies the overlay manager's whole area (OVBASE-$1BFF) from here
     p(symbols['OVLIMG'], chunks[symbols['OVBASE']] + bytes(symbols['OVAREALEN'] - len(chunks[symbols['OVBASE']])))
@@ -1341,7 +1366,7 @@ def main():
     # so nothing may be placed there: the tail above is staged beneath I/O instead.
     assert LOAD + len(body) <= 0xFF00, f'the PRG ends at ${LOAD + len(body) - 1:04X}, past the KERNAL LOAD limit'
     IMAGE[:] = body
-    packed_prg = pack_prg(bytes(body), symbols['START'])
+    packed_prg = pack_prg(bytes(body), symbols['START'], sky_image)
     with open(OUT, 'wb') as f:
         f.write(bytes((LOAD & 255, LOAD >> 8)) + packed_prg)
     ends = ', '.join(f'${a:04X}-${a + len(c) - 1:04X}' for a, c in sorted(chunks.items()))
@@ -1367,7 +1392,7 @@ def main():
     # MMU registers (seen in every bank) and the vectors (NMIB1).
     used1 = [(0, 0x400), (symbols['ENDB1SNAP'], symbols['ENDB1END']), (symbols['B1STREAM'], symbols['B1STREAM'] + 768),
              (symbols['B1MINES'], symbols['B1MINES'] + 13 * 256), (symbols['B1ENDING'], symbols['B1ENDING'] + symbols['ENDPKGPAGES'] * 256),
-             (symbols['B1TITLE'], symbols['B1TITLE'] + title_pages * 256),
+             (symbols['B1TITLE'], symbols['B1TITLE'] + title_pages * 256), (sky.SKYB1, sky.SKYB1 + len(sky_image)),
              (0xFF00, 0xFF05), (0xFFFA, 0x10000)]
     free1, at1 = [], 0
     for lo, hi in sorted(used1):
