@@ -36,7 +36,9 @@ A fresh Fire or Space press advances from the briefing straight to the map.
 [Editable title text and music](c128-game/README.md#how-it-plays)
 
 In flight, left button or fire shoots, the right button or C= opens the map, A
-switches the tracking computer, and SPACE launches a proton torpedo.
+switches the tracking computer, W is thrust, and SPACE launches a proton torpedo.
+With a second monitor on the 80-column output, the star cluster and the ship's systems
+are always in view.
 There is no return to BASIC 7 (RUN/STOP does nothing; reset the machine to leave).
 
 ## C64 mouse patch

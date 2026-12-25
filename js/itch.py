@@ -38,7 +38,8 @@ def programs_js():
         if missing:
             sys.exit('%s: missing labels %s' % (name, missing))
         p['symbols'] = {k: v for k, v in p['symbols'].items() if k in labels}
-        p.pop('code', None)
+        for unused in ('code', 'image', 'picture', 'pictureSum'):
+            p.pop(unused, None)
         out[name] = p
     return '// programs: ' + ', '.join(PROGRAMS) + ' (from js/programs.js)\nvar SENTINEL_PROGRAMS = ' + json.dumps(out, separators=(',', ':')) + ';'
 

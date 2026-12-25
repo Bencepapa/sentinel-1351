@@ -87,8 +87,11 @@ It is the browser page's default program.
   sprite slots and movement streams, then opens the title. Confirming a difficulty
   generates a new world in sector 05.03.
 - The ship (systems, shields, hits, difficulty) is one: the cockpit's model.
-- The second display (VDC) is off in this program for now: its updates take more
-  time than a frame has to spare while the cockpit runs.
+- **W** is the original's thrust: held, the ship speeds up and everything in the sector comes closer,
+  at 10 energy a step; it lets go of the tracking computer. Not while approaching, in hyperspace or at a base.
+- **The second display** (80 columns, a second monitor) shows the star cluster, the ship's systems,
+  the HUD's numbers and the message row all the time, also with the map closed. During the title it
+  shows the keys and the map's legend. It needs no setting, and nothing depends on it.
 
 ## How it is built
 
@@ -106,8 +109,8 @@ behind the cockpit, including while closed; its world arrays are never scratch.
 | `$0100-$0154` | The bank-1 copy stub in common RAM below the stack (`bank1.asm`; the stack never goes below `$01EA`). `$0155-$01BF` (107 bytes) is free common RAM below the stack. |
 | `$0200-$055C` | Resident ending checks, statistics, reset and snapshot helpers in `ending.asm`. |
 | `$055D-$05DA` | Resident TIME clock, staged with the ending core. 119 code bytes and 7 data bytes. |
-| `$05DB-$0BC9` | Later resident helpers, including the TITLE entry, first-jump MINES loader, first-map handoff and briefing raster handlers. |
-| `$0BCA-$0C5F` | **150 bytes free** in every mode. |
+| `$05DB-$0C53` | Later resident helpers, including the TITLE entry, first-jump MINES loader, first-map handoff and briefing raster handlers. |
+| `$0C54-$0C5F` | **12 bytes free** in every mode (`build.py` prints the current figure). |
 | `$0C60-$19F8` | 3,481-byte resident relocated mothership/repair/message/positioning/enemy-proton block. Used in M, message jobs also F/D/H; retained in every mode. |
 | `$19F9-$1A09` | 17 bytes in C128 BASIC's free ML area, installed with the block: `ENDCROSS`, the victory's input hook (issue #20). |
 | `$1A0A-$1A0F` | 6 bytes free. |
@@ -169,7 +172,7 @@ behind the cockpit, including while closed; its world arrays are never scratch.
 | `$8000-$84FF` | Type-1 movement streams; resident F/D. |
 | `$8500-$A996` | Cockpit second code/state chunk; resident F/D/M/H. |
 | `$A997-$A99F` | Alignment padding. |
-| `$A9A0-$BFC2` | Map code/state; resident, world runs F/D/M/H. |
+| `$A9A0-$BFC2` | Map code/state; resident, world runs F/D/M/H. **`$AD97-$B3D2`** (1,596 bytes, the map program's own second-display code before 2.0) is `v2.asm`: thrust, the second display, two fixes; `build.py` prints what is free after it. |
 | `$BFC3-$BFFC` | Repair helper; resident M. |
 | `$BFFD-$BFFF` | Padding. |
 | `$C000-$CFF9` | High glue/hyperspace code and buffers; resident F/D/M/H. |
@@ -260,7 +263,7 @@ jump into a squadron's sector (the approach begins, TARGETS), the HUD's sector,
 the view's colours back, kills emptying the sector, C= closing the map, the right
 button, fire on the ship's own sector, a squadron coming in, the splits' timing.
 
-Not yet: hyperspace's abort, thrust (W), the second display while flying,
+Not yet: hyperspace's abort,
 and the remaining destroyed-system effects/messages.
 
 
@@ -773,3 +776,43 @@ found the rating's `$2B/$2C`: the relocated `$F440` keeps the original's zero-pa
 VICE x128: RUN/STOP in flight, over the map, in a base sequence, during the death flash
 and on the victory screen should do nothing; the death and victory endings and their
 restarts as before.
+
+## Version 2.0 (2026-12-25)
+
+### The packed PRG
+
+`build.py` still lays out the same load image `$1C01-$FEFF` as before (every check on it holds), then
+packs it. The PRG on disk is BASIC's line, `boot.asm`, the second display's picture and the
+packed image:
+
+1. `BOOT` switches BASIC's ROMs out, the 40-column screen off and 2 MHz on, and copies its loader to
+   `$1300` (free until the game starts).
+2. The packed image moves up by whole pages, so that it ends where the image ends.
+3. The second display's picture (`vdcscreen.py`, 9,238 bytes) is unpacked to `$3000` and written to the
+   VDC's RAM; the title's screen is switched on when it is complete.
+4. The image is unpacked in place from `$1C01` up, and `START` runs as after a plain LOAD.
+
+`build.py` runs the unpacking itself and fails if a byte would be overwritten before it is read.
+It prints how many bytes are left for more packed data. The browser runs the same boot code at
+full speed before the first frame (`machine.js`, `unpack`).
+
+### The second display
+
+The VDC's 16 KB: `$0000` the game's screen and `$0800` its attributes, `$1000` / `$1800` the title's,
+`$2000` the KERNAL's character set with ours in `$B0-$F7`, and the words the VDC copies itself at `$2800`.
+
+`V2WAIT` replaces the wait for the guns' raster line (194). Until line 166 it does one small item after
+another: a sector, a system, a number, 8 characters of the message row, a row of the planet. There are
+92 items; nothing is mirrored where the game draws, so no other code knows about the display. Measured
+(JS machine, DMA): a round takes 0.6 s in flight and with the map open, about 3 s in a fight with constant
+fire. A frame that is late already does nothing at all.
+
+Cells are 4 x 3 characters, and the icons keep to the map's outer side, so the planet has nine
+characters of its own (#1). Friendly bases are light blue, type 1 squadrons light gray.
+
+### To check in VICE x128 (not done)
+
+Cold LOAD and RUN with both windows open; the old BASIC text must go from the 80-column window without
+garbage; the map there against C='s map; a game over and a new game; the speed of a fight with W held.
+The JS machine's VDC is always ready, so `js/test/v2.js` also runs with one that stays busy for 200 cycles after
+every access.

@@ -11,6 +11,7 @@ The chips around them are replaced by JS:
 | Models | `c128`: MMU configuration register at `$FF00`/`$D500`, VDC, `$D030` 2 MHz. `c64`: memory map from the processor port `$00`/`$01` (the game runs with `$01=$2D`, RAM under the KERNAL) |
 | IRQ | raster compare (`$D012`/`$D011`, `$D019` latch and acknowledge, `$D01A` mask) |
 | VIC-II / VIC-IIe | `src/video.js`: text, hires and multicolor bitmap, sprites with priority, bank from CIA2; drawn line by line from register and sprite-pointer writes logged with their raster line and cycle, so raster splits work (the cockpit's HUD / bitmap / strip, colour bars, sprites reused lower down); sprite-sprite and sprite-background collisions (`$D01E`/`$D01F`), rendered up to the current line when the program reads them |
+| Packed programs | `m.unpack(boot, entry)` runs the C128 game's own boot code (`c128-game/boot.asm`) at full speed before the first frame |
 | VDC | register file at `$D600/$D601`, update address, data, block fill/copy, 80x25 text with attributes |
 | SID | `src/audio.js`: register writes replayed in an AudioWorklet at their cycle in the frame; voice 3 noise readable at `$D41B` |
 | CIA1 | keyboard matrix, joystick in port 2 |
@@ -110,6 +111,7 @@ page uses from `programs.js` (run `python js/build.py` first when the programs c
 | Alt+Q | 2x speed on / off (overlay `>>`) |
 | Ctrl+S / Ctrl+L | quick save / load, one slot per program (`localStorage`; kept in memory for the visit where the browser gives no storage; a save only loads into the build that made it) |
 | Ctrl+R | back to the selector (overlay `RESET`) |
+| V | the C128's second display on / off (touch: the `80` button). Beside the picture in a wide window, below it otherwise; a phone held upright shows it from the start |
 
 The browser's own meaning of these keys is cancelled, and the game does not see them (Alt alone does nothing in the
 game). The C= key, which opens the map, is **Tab** (on both pages and for both games; the browser's focus does not move).

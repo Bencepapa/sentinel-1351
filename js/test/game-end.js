@@ -18,47 +18,13 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
     if((r===32||r===33)&&((l>=50&&l<=76)||(l>=230&&l<=245))&&c>=16&&c<=55)n++;}return n;};
   const ready=()=>{const k=boot('game','trace');k.m.dma=true;run(k.m,k.hooks,80);return k;};
   const Video=require('../src/video.js');
-  const vdcBlack=n=>{
-    const px=new Uint32Array(Video.VDC_W*Video.VDC_H);
-    for(const blink of [false,true]){
-      Video.renderVdc(n,px,blink);
-      if(!px.every(p=>(p&0xffffff)===0))return false;
-    }
-    return !(n.vdcReg[25]&0x40)&&n.vdcReg[26]===0&&n.vdcReg[10]===0x20;
-  };
-  // Seed boot text, blinking/reversed attributes and dirty glyphs. The old
-  // loader overwrites all three with snapshots without ever blanking output.
-  const startup=boot('game','trace'),sm=startup.m;
-  // BASIC's SYS mapping exposes ROM at $4000-$7FFF. Model it here because the
-  // normal JS boot maps RAM already; a pre-MMU JSR into the helper would fail
-  // on a real C128 even though it passes ordinary emulator startup tests.
-  sm.mmuCR=0;
-  let bootRomReads=0;
-  const read=sm.read.bind(sm);
-  sm.read=function(a){
-    if(a>=0x4000&&a<0x8000&&!(this.mmuCR&2)){bootRomReads++;return 0xff;}
-    return read(a);
-  };
-  sm.vdcRam.fill(0xff);sm.vdcReg[25]=0x47;sm.vdcReg[26]=0xf0;
-  sm.vdcReg[10]=0;sm.dma=true;
-  const startCycles=sm.cpu.cycles;
-  for(let i=0;i<100&&!vdcBlack(sm);i++)sm.cpu.step();
-  check(vdcBlack(sm)&&sm.cpu.cycles-startCycles<400,
-    'game: dirty VDC boot text/attributes/font and cursor blank within 400 entry cycles');
-  check(bootRomReads===0,
-    'game: VDC startup banks out BASIC before calling its RAM helper');
-  let visibleWrite=false,snapshotWrites=0,startupBlack=true;
-  const write=sm.vdcWrite.bind(sm);
-  sm.vdcWrite=function(r,v){
-    if(r===31){
-      snapshotWrites++;
-      if((sm.vdcReg[25]&0x40)||sm.vdcReg[26]!==0||sm.vdcReg[10]!==0x20)visibleWrite=true;
-    }
-    write(r,v);
-  };
-  for(let f=0;f<80;f++){sm.runFrame();startupBlack=startupBlack&&vdcBlack(sm);}
-  check(snapshotWrites===0&&!visibleWrite&&startupBlack,
-    'game: startup writes no VDC RAM (the store is bank 1) and the VDC stays black in both blink phases');
+  // The second display: which of its two screens is shown (the game's at $0000, the title's
+  // at $1000), and that its still parts are as the boot code left them.
+  const shows=(n,high)=>n.vdcReg[12]===high&&n.vdcReg[20]===high+8&&n.vdcReg[13]===0&&n.vdcReg[21]===0&&
+    n.vdcReg[10]===0x20&&!(n.vdcReg[26]&15);
+  const still=n=>Buffer.from(n.vdcRam.subarray(0x1000,0x17d0)).equals(Buffer.from(fresh.vdcRam.subarray(0x1000,0x17d0)))&&
+    Buffer.from(n.vdcRam.subarray(0x2000,0x4000)).equals(Buffer.from(fresh.vdcRam.subarray(0x2000,0x4000)));
+  const fresh=boot('game','trace').m;
   const state=JSON.parse(fs.readFileSync(path.join(__dirname,'../../briefs/ref/c64-minefield.state.json'),'utf8'));
   const o=boot('c64game','trace'),g=ready(),m=g.m,A=m.ram,S=g.p.symbols,R=o.m.ram;
   o.m.loadState(o.m.stateFromText(JSON.stringify(state.state)));o.m.dma=true;
@@ -121,7 +87,7 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
         pixels=pixels&&((B[a]&0xaa)===(R[a]&0xaa));
     }
     check(pixels,'game: '+kind+' title bitmap matches original renderer pixel for pixel');
-    check(vdcBlack(n),'game: '+kind+' ending keeps the VDC black');
+    check(shows(n,0)&&still(n),'game: '+kind+' ending keeps the second display (the star cluster)');
     snap(n,'game-end-'+kind+'-title');
     B[T.ENDTIME]=1;B[T.ENDTIME+1]=0;n.setBreak(T.end_copyread,true);
     for(let f=0;f<3&&!n.breakInfo;f++)n.runFrame();
@@ -130,7 +96,7 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
       'game: '+kind+' restart hides the partial VDC matrix/art restoration');
     n.setBreak(T.end_copyread,false);n.breakInfo=null;
     run(n,k.hooks,100);
-    check(vdcBlack(n),'game: '+kind+' restart keeps the VDC black');
+    check(shows(n,0x10)&&still(n),'game: '+kind+' restart shows the title on the second display');
     check(atTitle(n,B,T)&&!B[T.OVRUN], 'game: '+kind+' transition returns to TITLE without OVRUN');
   }
   // The rating, the statistics and the letters are the ENDING package's (S1): load it.
@@ -172,13 +138,13 @@ module.exports = function ({boot, run, check, snap, fs, path, OUT, resumeFromTit
     'game: death alarm and pulse-rattle SID setup match original $3350/$274C');
   const workspace=boot('game','trace'),wm=workspace.m,WA=wm.ram,WS=workspace.p.symbols;
   const before=Buffer.from(Uint8Array.from({length:0xa60},(_,i)=>(i*73+(i>>8)*19+0x37)&255));
-  WA.set(before,0x200);wm.vdcRam.fill(0xA5);wm.dma=true;run(wm,workspace.hooks,80);
+  WA.set(before,0x200);wm.dma=true;run(wm,workspace.hooks,80);
   // No return to BASIC: BASIC's $0200-$0C5F is not kept anywhere (bank 1 holds only
   // the store from the snapshot on), the core is installed over it.
-  check(WS.ENDCOREEND<=0xc60&&WS.ENDLOADEREND<=0x1d00&&WS.ENDB1END<=0x6400&&wm.vdcRam.every(v=>v===0xA5)&&
+  check(WS.ENDCOREEND<=0xc60&&WS.ENDLOADEREND<=0x1d00&&WS.ENDB1END<=0x6400&&
     !wm.ram1.subarray(0x400,WS.ENDB1SNAP).some(v=>v)&&WS.EXIT===WS.CKEXITFREE&&
     !before.subarray(0,WS.ENDCOREEND-0x200).equals(Buffer.from(WA.subarray(0x200,WS.ENDCOREEND))),
-    'game: ending core, loader and the bank-1 snapshot/payload fit their checked bounds; BASIC\'s low RAM is not kept (no EXIT), VDC RAM untouched');
+    'game: ending core, loader and the bank-1 snapshot/payload fit their checked bounds; BASIC\'s low RAM is not kept (no EXIT)');
 
   // Record the original death path from a real executable save, with DMA.
   o.m.loadState(o.m.stateFromText(JSON.stringify(state.state)));o.m.dma=true;R[0x8300]=255;

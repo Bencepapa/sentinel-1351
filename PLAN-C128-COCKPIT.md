@@ -6,6 +6,22 @@ is ported from the C64 code and checked against it.
 
 ## Status
 
+Updated 2026-12-25. **Version 2.0, first part** (branch `v2-work`; not tried in VICE yet):
+
+- **Thrust (W, #25)**, from the original's `$FEA7` / `$C81E`, its calls a frame measured with DMA:
+  2.6 while it gets faster, 1.75 at full speed, 2 while it slows down. `js/test/v2.js` holds the key for
+  100 frames in both games: full speed after 23 frames (C64 21), 1,951 energy (1,871).
+- **Red fighters after a jump** (`briefs/v10-test-notes.md` 1): a warp-in under way when a jump started
+  went on in hyperspace and ended as three fighters in the meteors' red. A jump now stops it (`V2JUMP`).
+- **White points left on the radar** (note 2): an explosion cut off by opening the map left its points on
+  the cockpit's art. It is now erased first (`V2EXSTOP`).
+- **The PRG is packed** (`c128-game/boot.asm`): 46,081 bytes instead of 58,113, about 12 KB free for more
+  packed data (the cover). Boot takes about 1.4 s.
+- **The second display** (#7, #1): the star cluster, the ship's systems, the HUD's numbers and the message
+  row on the 80-column screen, always current; the key list during the title.
+
+See "Version 2.0" in [`c128-game/README.md`](c128-game/README.md).
+
 Updated 2026-11-19. **Title, difficulty selector and first briefing (issue #24).**
 Cold boot, F7 restart and both endings return to TITLE. The port uses the C64
 cockpit font for the wordmark and credits, moves the two credit colour bands
@@ -99,7 +115,7 @@ Left, in a suggested order (each with what is already known):
 2. **What the other destroyed systems disable**, and their messages. So far the
    scanners, the sequencer and the tracking computer act on their counters.
 3. **Fighters warping in** when lingering in an empty sector (the manual; `$F96B`).
-4. **Thrust** (W, `$FEA7`).
+4. ~~Thrust~~ (W, `$FEA7`): done, `c128-game/v2.asm`.
 5. Small: opening and closing the map during an unfinished approach restarts it;
    the destruction uses two particle bursts where the original has four; a
    friendly kill also sets the map's DEAD flag (the original `$8E42` only clears

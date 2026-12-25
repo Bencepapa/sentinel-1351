@@ -3,6 +3,7 @@
 // save / load and the hi-scores. No debugger. See js/README.md ("The itch.io page").
 //
 //   M mute | Alt+W 5x | Alt+Q 2x | Ctrl+S quick save | Ctrl+L quick load | Ctrl+R back to the selector
+//   V the C128's second display (80 columns: the star cluster, the ship's systems, the messages)
 //   Tab = the C= key (opens the map); Alt alone does nothing in the game
 'use strict';
 
@@ -44,6 +45,8 @@
   var ctx = canvas.getContext('2d'), ovx = ovc.getContext('2d');
   var img = ctx.createImageData(Video.VIC_W, Video.VIC_H);
   var px = new Uint32Array(img.data.buffer);
+  var vdc = $('vdc'), vdcCtx = vdc.getContext('2d');
+  var vdcImg = vdcCtx.createImageData(Video.VDC_W, Video.VDC_H), vdcPx = new Uint32Array(vdcImg.data.buffer);
 
   var scene = 'menu';                       // 'menu' | 'game'
   var m = null, hooks = null, prog = null, progName = '', watcher = null;
@@ -55,6 +58,7 @@
   var blurred = false, pauseFrames = 0;
   var noLock = false;                       // pointer lock refused: use the plain pointer
   var touch = false;
+  var second = null;                        // the second display: shown, or null: not chosen yet (secondDefault)
 
   function safeStorage() {
     try { var s = window.localStorage; s.getItem('x'); return s; } catch (e) { return null; }
@@ -113,6 +117,7 @@
     audio.silence();
     stage.classList.remove('game');
     document.body.classList.remove('ingame');
+    showSecond();
     drawMenu();
   }
 
@@ -124,6 +129,7 @@
     prog = SENTINEL_PROGRAMS[name];
     m = new C128(prog.model);
     m.loadPrg(base64(prog.prg));
+    m.unpack(prog.boot, prog.entry);
     m.dma = CONFIG.dma;
     hooks = new SentinelHooks(m, prog.symbols);
     input = new SentinelInput(m, hooks, showInputMode);
@@ -140,6 +146,7 @@
     scene = 'game';
     stage.classList.add('game');
     document.body.classList.add('ingame');
+    if (!showSecond() && prog.model === 'c128' && !touch) overlay.show('center', ['V - SECOND DISPLAY'], { scale: 1 });
     if (viaPointer) lockPointer();
     overlay.clear('bottom');
     overlay.clear('mode');
@@ -157,15 +164,44 @@
     overlay.show('top', [['SCORE ' + r.text + (res.isNew ? ' NEW HI' : ''), 2]]);
   }
 
+  // ---- the second display (C128) ---------------------------------------------------------
+
+  function secondDefault() {                // a phone held upright has the room for it below the picture
+    return touch && window.innerHeight > window.innerWidth * 1.4;
+  }
+  function showSecond() {
+    var c128 = scene === 'game' && !!prog && prog.model === 'c128';
+    var on = c128 && (second === null ? secondDefault() : second);
+    document.body.classList.toggle('c128', c128);
+    document.body.classList.toggle('vdc', on);
+    $('b-vdc').classList.toggle('down', on);
+    overlay.resize();
+    return on;
+  }
+  window.addEventListener('resize', function () { if (second === null && scene === 'game') showSecond(); });
+  function toggleSecond() {
+    if (scene !== 'game' || !prog || prog.model !== 'c128') return;
+    second = !document.body.classList.contains('vdc');
+    overlay.clear('center');
+    showSecond();
+    drawSecond();
+  }
+  function drawSecond() {
+    if (!m || !document.body.classList.contains('vdc')) return;
+    Video.renderVdc(m, vdcPx, (m.frame >> 4) & 1);
+    vdcCtx.putImageData(vdcImg, 0, 0);
+  }
+
   // ---- running -------------------------------------------------------------------------
 
+  var secondTick = 0;                       // (it changes slowly: every third picture)
   function tick(t) {
     requestAnimationFrame(tick);
     var dt = last ? Math.min(t - last, 250) : 0; last = t;
     if (scene !== 'game' || !m) { pacer.reset(); overlay.draw(); return; }
     if (blurred || document.hidden) { pacer.reset(); return; }
     var ran = pacer.tick(dt, { speed: speed, isFast: function () { return fast; }, frame: oneFrame, now: function () { return performance.now(); }, budgetMs: 14 }).ran;
-    if (ran && m) { px.set(m.video.px); ctx.putImageData(img, 0, 0); }
+    if (ran && m) { px.set(m.video.px); ctx.putImageData(img, 0, 0); if (++secondTick % 3 === 0) drawSecond(); }
     overlay.draw();
   }
 
@@ -431,6 +467,8 @@
     el.classList.toggle('down', speed === 2);
   });
 
+  tapButton('b-vdc', toggleSecond);
+
   // ---- keyboard --------------------------------------------------------------------------------
 
   var suppress = { ControlLeft: false };
@@ -481,6 +519,11 @@
     if (code === 'KeyM' && !mod(e)) {
       e.preventDefault();
       if (!e.repeat) toggleMute();
+      return;
+    }
+    if (code === 'KeyV' && !mod(e) && scene === 'game' && prog && prog.model === 'c128') {
+      e.preventDefault();
+      if (!e.repeat) toggleSecond();
       return;
     }
     if (scene === 'menu') {
@@ -543,11 +586,11 @@
   requestAnimationFrame(tick);
 
   window.SentinelItch = {           // for tests and the console
-    state: function () { return { scene: scene, prog: progName, inputMode: input ? input.mode : null, speed: speed, fast: fast, frame: m ? m.frame : 0, audio: audio.kind, running: audio.running(), touch: touch }; },
+    state: function () { return { scene: scene, prog: progName, inputMode: input ? input.mode : null, speed: speed, fast: fast, frame: m ? m.frame : 0, audio: audio.kind, running: audio.running(), touch: touch, second: document.body.classList.contains('vdc') }; },
     overlay: overlay, audio: audio, store: store, machine: function () { return m; }, start: startGame, menu: showMenu,
     frames: function (n) {          // n emulated frames at once, then draw (a page whose animation frames are throttled)
       for (var i = 0; i < n && m; i++) if (!oneFrame()) return;
-      if (m) { px.set(m.video.px); ctx.putImageData(img, 0, 0); }
+      if (m) { px.set(m.video.px); ctx.putImageData(img, 0, 0); drawSecond(); }
       overlay.draw();
     },
   };

@@ -124,6 +124,7 @@ module.exports = function ({ boot, run, check, fs, path, ROOT, resumeFromTitle }
     const {m, p: {symbols: s}} = boot('game', 'trace', {atTitle: true});
     const p = packaged.game;
     m.loadPrg(new Uint8Array(Buffer.from(p.prg, 'base64')));
+    m.unpack(p.boot, p.entry);
     m.start(p.entry);
     m.dma = true;
     const hooks = new SentinelHooks(m, p.symbols), input = new SentinelInput(m, hooks);

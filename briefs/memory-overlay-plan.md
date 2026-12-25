@@ -847,3 +847,15 @@ too little time for its 520 colour writes before the cockpit split.
 In VICE x128, listen for the tune, the selector's hum, the ribbon beeps and the briefing sounds, let the panel
 open and close, try both skip controls after a restart, and check the scroller
 with a punctuation edit.
+
+## 12. Steps 7 and 10 done (2026-12-25)
+
+The outer packer (step 7) and the second display (step 10) are built, not as planned in every point:
+
+- The PRG's window has about **12 KB** left (not 19.5): the image grew since this plan and packs to 43.4 KB with
+  `lz_pack`. A stronger format would give about 7 KB more.
+- Step 4's resident space was used up by the title, the clock and the out-of-energy code. The display's
+  code took the place of the map program's own (1,596 bytes in the map chunk).
+- The display is refreshed by polling the game's state, not updated where the game draws.
+
+Details: "Version 2.0" in `c128-game/README.md`. Still open: step 11, the cover.

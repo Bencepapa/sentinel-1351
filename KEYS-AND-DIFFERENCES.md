@@ -11,13 +11,14 @@ Draft compiled from the project notes (briefs/, FINDINGS.md, Codex-handover.md, 
 | Right button | map |
 | Both buttons | proton torpedo |
 | Arrow keys / joystick | steer (joystick mode); CTRL = fire |
-| Space | proton torpedo (?) |
+| Space | proton torpedo |
+| A | tracking computer on/off |
 | Tab | map (the C= key) |
 | F1 | pause (any aim movement resumes) |
 | F3 | skip the rest of the friendly-base repair report (only while docking) |
 | F5 | difficulty menu from the title (5 levels, vertical joystick + fire) |
 | F7 | title: start; in play: abandon the mission and return to the title |
-| W | warp: not implemented in the port (open issue #25) |
+| W | thrust (hold): speeds up, costs energy, brings the enemy closer (#25, since 2.0) |
 
 Itch page (`js/dist/itch.html`) and the debugger page (`js/dist/sentinel.html`) add:
 
@@ -28,6 +29,7 @@ Itch page (`js/dist/itch.html`) and the debugger page (`js/dist/sentinel.html`) 
 | Ctrl+S / Ctrl+L | quicksave / quickload (itch, per program, browser storage) |
 | Ctrl+R | reset to the selector (itch) |
 | M | mute (itch) |
+| V | the second display on/off (itch, C128; the `80` button on a touch screen) |
 | Touch | FIRE / MAP / PROTON buttons, `||` pause, `>>` 2x |
 
 The audio is silenced on pause, speed change, and leaving the page.

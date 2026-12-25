@@ -63,6 +63,7 @@ function boot(name, mode, opts) {
   const p = PROGRAMS[name];
   const m = new C128(p.model);
   m.loadPrg(new Uint8Array(Buffer.from(p.prg, 'base64')));
+  m.unpack(p.boot, p.entry);
   const hooks = new Hooks(m, p.symbols);
   const ported = Native.install(hooks, mode);
   m.start(p.entry);
@@ -2107,6 +2108,7 @@ require('./mine-parity')({boot,run,check,fs,path,OUT});
 
 }
 
+require('./v2')({boot,run,check,snap,PROGRAMS});
 require('./game-end')({boot,run,check,snap,fs,path,OUT,resumeFromTitle});
 require('./title')({boot,check,snap});
 require('./title-music')({boot,check});

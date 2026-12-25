@@ -1,5 +1,7 @@
 # V1.0 test notes (user, 2026-11-21, to retest next day)
 
+**2026-12-25: notes 1 and 2 are found and fixed (`c128-game/v2.asm`: `V2JUMP`, `V2EXSTOP`; tests in `js/test/v2.js`).**
+
 ## 1. Red fighters on arrival that vanish (seen 2x, not reproducible since)
 - Jumped to a sector while fighters were warping in on the player; they stayed with the player until the hyperspace tunnel's stars.
 - Long range scanner showed no enemy at the jump, but on arrival 3 red fighters circled on screen, then disappeared; the scanner showed nothing.

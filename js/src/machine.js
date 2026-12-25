@@ -48,6 +48,8 @@ var C128 = (function () {
     this.ram = new Uint8Array(0x10000);
     this.ram1 = new Uint8Array(0x10000);   // C128 RAM bank 1 (CR bit 6); empty until used
     this.setVdcKb(opts && opts.vdcKb === 64 ? 64 : 16);
+    this.vdcWait = 0;             // cycles the VDC stays busy after a memory access (0: never, as before)
+    this.vdcReady = 0;
     this.colorRam = new Uint8Array(0x400);
     this.vic = new Uint8Array(0x40);
     this.sid = new Uint8Array(0x20);
@@ -202,6 +204,25 @@ var C128 = (function () {
     var n = Math.max(0, Math.min(bytes.length - 2, limit - load));
     if (n > 0) this.ram.set(bytes.subarray(2, 2 + n), load);
     return load;
+  };
+
+  // A packed program (js/build.py's "boot": the C128 game, boot.asm) just loaded: run its boot
+  // code at full speed on a machine of its own until it reaches 'entry', and take over what it
+  // made: the unpacked memory and the second display's picture. The program then starts at
+  // 'entry' as if it had been loaded unpacked.
+  P.unpack = function (boot, entry) {
+    if (!boot) return;
+    var t = new Machine(this.model, { vdcKb: this.vdcKb });
+    t.ram.set(this.ram);
+    t.start(boot);
+    for (var i = 0; t.cpu.pc !== entry; i++) {
+      if (i > 2e7 || t.cpu.jam) throw new Error('the packed program does not reach its start');
+      t.cpu.step();
+    }
+    this.ram.set(t.ram);
+    this.vdcRam.set(t.vdcRam);
+    this.vdcReg.set(t.vdcReg);
+    this.vdcIndex = t.vdcIndex;
   };
 
   // Start a program at its entry, as SYS from BASIC would: RTS at the end
@@ -455,7 +476,7 @@ var C128 = (function () {
     } else {
       if (a < 0xD500) return this.sidRead(a & 0x1F);
       if (a < 0xD600) return (a & 0xFF) < 12 ? this.mmuRegRead(a & 0xFF) : 0xFF;
-      if (a < 0xD700) return (a & 1) ? this.vdcRead(this.vdcIndex) : 0x80 | 0x02;  // status: ready, version 2
+      if (a < 0xD700) return (a & 1) ? this.vdcRead(this.vdcIndex) : (this.vdcWait && this.cpu.cycles < this.vdcReady ? 0x02 : 0x82);  // status: ready, version 2
       if (a < 0xD800) return 0xFF;
     }
     if (a < 0xDC00) return (this.colorRam[a & 0x3FF] & 0x0F) | 0xF0;
@@ -630,6 +651,8 @@ var C128 = (function () {
   P.vdcWrite = function (r, v) {
     var reg = this.vdcReg, i, n, a;
     reg[r] = v;
+    // (optional, for the timing tests: the chip is busy for vdcWait cycles after a memory access)
+    if (this.vdcWait && (r === 30 || r === 31 || r === 19)) this.vdcReady = this.cpu.cycles + this.vdcWait;
     if (r === 31) {
       a = this.vdcAddr();
       this.vdcRam[a & this.vdcMask] = v;

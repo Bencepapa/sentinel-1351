@@ -36,6 +36,7 @@
     profile = SentinelProfiles[name];
     m = new C128(prog.model);
     m.loadPrg(base64(prog.prg));
+    m.unpack(prog.boot, prog.entry);
     hooks = new SentinelHooks(m, prog.symbols);
     input = new SentinelInput(m, name === 'c64game' || name === 'game' ? hooks : null);
     lastTouch = null;
@@ -56,7 +57,7 @@
       hooks.on(profile.fastStart, function () { fast = false; });
     }
     running = true; framesLeft = 0; lastBreak = null;
-    $('vdcwrap').style.display = name === 'map' ? '' : 'none';
+    $('vdcwrap').style.display = name === 'map' || name === 'game' ? '' : 'none';
     $('victag').textContent = prog.model === 'c64' ? 'VIC-II · C64' : 'VIC-IIe · 40 col';
     $('help').textContent = profile.help;
     setDownload();

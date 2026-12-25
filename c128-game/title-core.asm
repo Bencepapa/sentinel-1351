@@ -7,7 +7,7 @@ TITLERESET:
 TITLEBOOT:
         LDA #0          ; the C128 KERNAL arms a VIC raster IRQ (never taken: SEI); OVSTART
         STA $D01A       ; refuses to load a package over S1 while one is armed
-        JSR ENDHIDE
+        JSR V2TITLE     ; (ENDHIDE, and the second display's title screen)
         JSR CLOCKINIT
         LDA #0
         JSR SHOWTG

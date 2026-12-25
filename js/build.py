@@ -10,6 +10,7 @@ keep working when the C128 code moves.
 """
 
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -30,14 +31,23 @@ TESTS = {
 
 def export(name, folder, source, prg):
     path = os.path.join(ROOT, folder)
-    subprocess.run([sys.executable, os.path.join(path, 'build.py')], check=True)
+    packed = {}
+    if source is not None:
+        subprocess.run([sys.executable, os.path.join(path, 'build.py')], check=True)
     if source is None:                  # a joined program: its build.py assembles it
         sys.path.insert(0, path)
         import importlib.util
         spec = importlib.util.spec_from_file_location('build_' + name, os.path.join(path, 'build.py'))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        mod.main()
         chunks, symbols = mod.assemble()
+        # The PRG is packed: 'boot' is its own entry, 'entry' the game's after unpacking
+        # (machine.js, unpack). The sums are what the tests check that against.
+        picture = b''.join(data for _, data in mod.vdcscreen.blob())
+        packed = {'boot': mod.BOOTAT, 'image': hashlib.sha1(bytes(mod.IMAGE)).hexdigest(),
+                  'picture': [[address, len(data)] for address, data in mod.vdcscreen.blob()],
+                  'pictureSum': hashlib.sha1(picture).hexdigest()}
     else:
         with open(os.path.join(path, source), encoding='ascii') as f:
             chunks, symbols = asm(f.read())
@@ -46,6 +56,7 @@ def export(name, folder, source, prg):
     load = data[0] | data[1] << 8
     return {
         'model': 'c128',
+        **packed,
         'file': os.path.basename(prg),
         'load': load,
         'entry': symbols['START'],

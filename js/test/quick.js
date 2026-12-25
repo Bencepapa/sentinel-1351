@@ -65,6 +65,7 @@ function boot(name, mode, opts) {
   const p = PROGRAMS[name];
   const m = new C128(p.model);
   m.loadPrg(new Uint8Array(Buffer.from(p.prg, 'base64')));
+  m.unpack(p.boot, p.entry);
   const hooks = new Hooks(m, p.symbols);
   const ported = Native.install(hooks, mode);
   m.start(p.entry);

@@ -46,6 +46,8 @@ import build as cockpit_build                      # noqa: E402
 del sys.modules['build']
 sys.path.insert(0, os.path.join(ROOT, 'c128-map'))
 import build as map_build                          # noqa: E402
+sys.path.insert(0, HERE)
+import vdcscreen                                   # noqa: E402
 
 LOAD = 0x1C01
 ENTRY = 0x1D00
@@ -174,7 +176,7 @@ PATCHES_COCKPIT = [
     ('STARS:  INC FRMC\n', 'STARS:  JMP OESTARS    ; (out of energy: the stars slow down and stop)\nSTARS2:\n'),
     ('        STA CIA1PA\n        JMP frame\n', '        STA CIA1PA\n        JMP CLOCKFRAME\n'),
     ('        JSR FIREPH      ; the phasors,', '        JSR FKEYVIEW    ; the phasors,'),
-    ('        LDA #194\n        JSR WAITLN\n', 'fkey_guns:LDA #194\n        JSR WAITLN\n'),
+    ('        LDA #194\n        JSR WAITLN\n', 'fkey_guns:LDA #194\n        JSR V2WAIT      ; (thrust, the second display, then WAITLN)\n'),
     ('        JSR SPRGUNS     ; sprites 0 and 3 become the two guns\n        JSR SWEEPSND\n',
      '        JSR SPRGUNS     ; sprites 0 and 3 become the two guns\n        JSR FKEYGUNS\n'),
     # Both explosion jobs already stop at line 204. Skip their call overhead
@@ -185,6 +187,10 @@ PATCHES_COCKPIT = [
     ('        LDA #230\n        JSR WAITLN\n', 'fkey_strip:LDA #230\n        JSR WAITLN\n'),
     ('        JSR SWEEPSND\n        LDA #242', '        JSR FKEYSWEEP\n        LDA #242'),
     ('        JSR INPUTV      ; vertical blank:', '        JSR FKEYINPUT   ; vertical blank:'),
+    # 2.0 (v2.asm): the stars' faster steps for thrust too; an explosion's points are erased over the map
+    ('stk1:   LDA APPR\n', 'stk1:   LDA V2RUSH      ; (game) APPR, or thrust\n'),
+    ('        LDA MAPSHOWN    ; (none over the map)\n', '        JSR V2EXMAP     ; (none over the map)\n'),
+    ('        BEQ qex9\n        LDA MAPSHOWN\n', '        BEQ qex9\n        JSR V2EXMAP2\n'),
     ('KILLHK: RTS             ; (c128-game: the map\'s COUNT follows)\n', 'KILLHK: JMP SECKILL     ; (game)\n'),
     ('EMPTYHK:JMP SECSTART    ; standalone: the next squadron arrives (c128-game: none)\n', 'EMPTYHK:RTS             ; (game) the sector is empty now\n'),
     ('        JSR EMPTYHK\n', '        JSR SECTORNOTICE\n'),
@@ -326,6 +332,13 @@ def assemble():
         mapsrc, count = re.subn(pattern, '%s = $%04X' % (name, new), mapsrc, flags=re.M)
         assert count == 1, name
     mapsrc = mapsrc.replace('        STA LASTMSG', '        JSR BATTLEEVENT')
+    # The map program's own second-display code is not used here: its space (the same size,
+    # nothing after it moves) is v2.asm's. What the map still calls returns at once.
+    first, last = mapsrc.index('VWR:    STX VDCA'), mapsrc.index('CURSOR: LDA ICONDONE')
+    called = [n for n in re.findall(r'^(\w+):', mapsrc[first:last], re.M)
+              if n.startswith('VDC') or re.search(r'^[^;\n]*(?<![\w$])' + n + r'(?!\w)', mapsrc[:first] + mapsrc[last:], re.M)]
+    mapsrc = mapsrc[:first] + '\n'.join(n + ':' for n in called) + '\n        LDA VDCON\n        RTS\nV2HOLE: .BYTE ' + \
+        ','.join(['0'] * V2SIZE) + '\n' + mapsrc[last:]
     mapsrc = prefix_map(mapsrc)
     # Same-size raster slots; repair rewrites these only while docked.
     cockpit = cockpit.replace('        LDA #$3B        ; multicolor bitmap:', 'MRMODE: LDA #$3B        ; multicolor bitmap:')
@@ -435,6 +448,7 @@ MNEXTRA:''')
         source += '\n' + read('c128-game', 'bank1.asm') + '\nB1STUBLEN = OESTUBEND-256\n' + read('c128-game', 'energy.asm')
         source += '\n' + read('c128-game', 'overlay.asm')
         source += '\n' + title_source(read)
+        source += '\nV2BASE = $%04X\n' % V2BASE + read('c128-game', 'v2.asm').replace('; V2TABLES (vdcscreen.py)', vdcscreen.tables(HUDSEC - 0x4800))
         LISTING.clear()
         chunks, symbols = asm(source, LISTING)
         end = CODE2 + len(chunks[CODE2])
@@ -453,6 +467,8 @@ MNEXTRA:''')
 
 
 LISTING = []
+V2BASE, V2SIZE = 0xAD97, 1596    # v2.asm: where the map's second-display code was
+HUDSEC = 0x4865                 # the HUD's sector digits
 
 SCROLL_GLYPH_FIRST = 0x1F
 SCROLL_GLYPHS = {
@@ -693,7 +709,7 @@ def ending_source(source, read):
          'SECTORNOTICE','GROUPNOTICE','MISSIONHIT','MISSIONREPAIRED','STARTPLOT','NOTICEREQUEST','BASEMESSAGE',
          'TRACKNOTICE','APPROACHNOTICE','ENTERNOTICE','HREAD','HREADCLEAR','EMPTYROW',
          'SCANROW','SCANZEROX','SCANZEROY','OESET','OEIN','OEFRAME','CLOCKDIV','ENDMODE',
-         'OETPH','OEZPMID','OEZPTAIL','HJFLIP'))
+         'OETPH','OEZPMID','OEZPTAIL','HJFLIP','V2WAIT','V2RUSH','V2EXMAP','V2EXMAP2','V2EXSTOP','V2JUMP','V2ARREND','V2TITLE'))
     _, sym = asm(source+'\n'+placeholder)
     packed_ranges, used = [], set()
     readonly = [(0xE960,0xEA16), (sym['MSUNPACK'],sym['MSPOS']),
@@ -888,6 +904,102 @@ def lz_pack(data):
     return bytes(out)
 
 
+IMAGE = bytearray()         # main(): the game's load image from $1C01 (what a plain LOAD would leave)
+BOOTAT = LOAD + 12          # after BASIC's line
+
+
+def lz_check(packed, size, source, dest):
+    """Unpack as boot.asm does, in place: 'source' is where the packed bytes are, 'dest' where the
+    first byte goes. Fails if a byte is overwritten before it is read."""
+    out, i = bytearray(), 0
+
+    def free():
+        at = dest + len(out) - 1
+        assert at < source + i or at >= source + len(packed), 'the unpacked bytes overtake the packed ones'
+    while len(out) < size:
+        token = packed[i]; i += 1
+        if token < 0x80:
+            for n in range(token + 1):
+                out.append(packed[i]); i += 1
+                free()
+        else:
+            distance = packed[i] | packed[i + 1] << 8; i += 2
+            for n in range((token & 0x7F) + 3):
+                out.append(out[-distance])
+                free()
+    assert i == len(packed) and len(out) == size
+    return bytes(out)
+
+
+def lz_cut(packed):
+    """(packed bytes, unpacked bytes) up to the token where packing has saved the most: what
+    follows (the image ends with streams that are packed already) is better left as it is."""
+    i = size = 0
+    best = (0, 0)
+    while i < len(packed):
+        token = packed[i]
+        i += token + 2 if token < 0x80 else 3
+        size += token + 1 if token < 0x80 else (token & 0x7F) + 3
+        if size - i >= best[1] - best[0]:
+            best = (i, size)
+    return best
+
+
+def pack_prg(image, start):
+    """The distributed PRG's bytes from $1C01: boot.asm, the second display's picture and the
+    load image, both packed. Everything it unpacks is checked here."""
+    with open(os.path.join(HERE, 'boot.asm'), encoding='ascii') as f:
+        head, loader = f.read().split(';;LOADER\n')
+    blob = vdcscreen.blob()
+    picture = b''.join(data for _, data in blob)
+    segments = []
+    for address, data in blob:
+        if address == vdcscreen.GAME + vdcscreen.ATTR:
+            segments.append(0xFF)               # the title's screen is there: show it
+        segments += [address >> 8, address & 255, len(data) & 255, len(data) >> 8]
+    segments.append(0xFE)
+    assert len(segments) < 256
+    loader = loader.replace('; BLSEGS (build.py)', 'BLSEGS: .BYTE ' + ','.join(map(str, segments)))
+    game_packed, picture_packed = lz_pack(image), lz_pack(picture)
+    cut, plain = lz_cut(game_packed)
+    game_packed = game_packed[:cut]
+    tail = image[plain:]                        # not packed: it ends up exactly in its place
+    known = {'BOOTAT': BOOTAT, 'BOOTIMG': 0, 'BOOTVPK': 0, 'BOOTGPK': 0, 'BOOTGEND': LOAD + plain, 'BOOTPAGES': 1,
+             'BOOTMSRC': 0, 'BOOTMDST': 0, 'BVDCEND': 0x3000 + len(picture), 'BOOTSTART': start}
+
+    def assembled():
+        text = '\n'.join(f'{k} = ${v:04X}' if k != 'BOOTPAGES' else f'{k} = {v}' for k, v in known.items())
+        return asm(text + '\n' + head.replace('BOOTIMG:\n', '') + loader)[0]
+    code = assembled()
+    known['BOOTIMG'] = BOOTAT + len(code[BOOTAT])
+    known['BOOTVPK'] = known['BOOTIMG'] + len(code[0x1300])
+    game_at = known['BOOTVPK'] + len(picture_packed)
+    # The image's packed bytes move up by whole pages, so that the tail ends where the image does.
+    gap = -(game_at + len(game_packed) + len(tail) - LOAD - len(image)) & 255
+    game_at += gap
+    pages = (LOAD + len(image) - (game_at + len(game_packed) + len(tail))) >> 8
+    assert pages > 0, 'the PRG is full'
+    known['BOOTGPK'] = game_at + pages * 256
+    top = game_at + len(game_packed) + len(tail) - 1 >> 8
+    known['BOOTPAGES'] = top - (game_at >> 8) + 1
+    known['BOOTMSRC'], known['BOOTMDST'] = top << 8, (top + pages) << 8
+    code = assembled()
+    assert len(code[0x1300]) <= 512, 'the loader outgrows two pages'
+    assert BOOTAT + len(code[BOOTAT]) == known['BOOTIMG'] and known['BVDCEND'] <= (game_at >> 8) + pages << 8, 'boot layout'
+    assert known['BOOTVPK'] + len(picture_packed) <= 0x3000, 'the packed picture lies where it is unpacked to'
+    assert lz_check(picture_packed, len(picture), known['BOOTVPK'], 0x3000) == picture
+    assert lz_check(game_packed, plain, known['BOOTGPK'], LOAD) + tail == image
+    assert known['BOOTGPK'] + len(game_packed) == LOAD + plain
+    line = str(BOOTAT).encode('ascii')
+    stub = bytes(((LOAD + 2 + 2 + 1 + len(line) + 1) & 255, LOAD >> 8, 10, 0, 0x9E)) + line + b'\0\0\0'
+    assert len(stub) <= BOOTAT - LOAD
+    prg = stub.ljust(BOOTAT - LOAD, b'\0') + code[BOOTAT] + code[0x1300] + picture_packed + bytes(gap) + game_packed + tail
+    print(f'packed PRG: ${LOAD:04X}-${LOAD + len(prg) - 1:04X}, {len(prg) + 2} bytes ({len(image) + 2} unpacked): boot '
+          f'{len(code[BOOTAT]) + len(code[0x1300])}, second display {len(picture_packed)} of {len(picture)}, game {len(game_packed)} + {len(tail)} plain; '
+          f'{0xFF00 - LOAD - len(prg)} bytes left for more packed data')
+    return prg
+
+
 def torp_frames(raw):
     """The torpedo's 32 frames of 128 bytes, each packed on its own (TORPA): $80 + n
     zero bytes, or n literal bytes. Minimize each frame with dynamic programming;
@@ -940,11 +1052,13 @@ def main():
     for name, address in fixed.items():
         assert symbols.get(name) == address, f'fixed symbol {name} moved from ${address:04X}'
     if set(chunks) != {ENTRY, CODE2, MAPCODE, GLUE, HIGH, HIGH2, 0x0C60, 0xE960, 0x3D60, 0x3BD8, 0x3768, 0x3BC0, 0x2CDE, 0x2FEE, 0x33E8, 0x28D7, 0xBFC3, 0x3BD1, 0x3681, 0x0200, 0x1C10, 0x5258,
-                       0x0100, 0x2D, symbols['B1INITAT'], symbols['OVBASE'], ENDPKG, symbols['TITLEPKG']}:
+                       0x0100, 0x2D, symbols['B1INITAT'], symbols['OVBASE'], ENDPKG, symbols['TITLEPKG'], V2BASE}:
         raise SystemExit(f'unexpected assembly chunks: {[hex(c) for c in chunks]}')
     for start, limit in ((0x5258, 0x5300), (ENTRY, 0x28D7), (CODE2, MAPCODE), (MAPCODE, 0xBFC3), (GLUE, HIGH2SRC), (HIGH, 0xD000), (HIGH2, 0xF6F9), (0x3D60, 0x3E00), (0x3BD8, 0x3C00), (0x3768, 0x3800), (0x3BC0, 0x3BD8), (0x2CDE, 0x2D00), (0x2FEE, 0x3000), (0x33E8, 0x3400), (0x28D7, 0x2900), (0xBFC3, 0xC000), (0x3BD1, 0x3BD8), (0x3681, 0x3690)):
         if start + len(chunks[start]) > limit:
             raise SystemExit(f'code from ${start:04X} ends at ${start + len(chunks[start]):04X}, past ${limit:04X}')
+    assert symbols['M_V2HOLE'] == V2BASE and symbols['M_CURSOR'] == V2BASE + V2SIZE and symbols['HUDSEC'] == HUDSEC
+    assert len(chunks[V2BASE]) <= V2SIZE, f'v2.asm is {len(chunks[V2BASE]) - V2SIZE} bytes too long'
     assert HIGH2 + len(chunks[HIGH2]) == 0xE960
     assert symbols['ENDCOREEND'] <= 0x0C60
     assert symbols['CLOCKEND'] <= symbols['HENGARM'] < symbols['HENGEND'] <= symbols['ENDCOREEND']
@@ -1226,10 +1340,13 @@ def main():
     # The KERNAL's LOAD stops at $FF00 (its store loop ends when AEL reaches $FF),
     # so nothing may be placed there: the tail above is staged beneath I/O instead.
     assert LOAD + len(body) <= 0xFF00, f'the PRG ends at ${LOAD + len(body) - 1:04X}, past the KERNAL LOAD limit'
+    IMAGE[:] = body
+    packed_prg = pack_prg(bytes(body), symbols['START'])
     with open(OUT, 'wb') as f:
-        f.write(bytes((LOAD & 255, LOAD >> 8)) + body)
+        f.write(bytes((LOAD & 255, LOAD >> 8)) + packed_prg)
     ends = ', '.join(f'${a:04X}-${a + len(c) - 1:04X}' for a, c in sorted(chunks.items()))
     print(f'memory left: high {symbols["MINEEND"] - symbols["MINEFREE"]} bytes (${symbols["MINEFREE"]:04X}-${symbols["MINEEND"]-1:04X}, all modes), packed high {symbols["TITLELASTSTAGE"] - HIGH2SRC - len(packed)} bytes before TITLE, glue {HIGH2SRC - GLUE - len(chunks[GLUE])} bytes; low stream {len(low_stream)} bytes')
+    print(f'v2.asm: ${V2BASE:04X}-${symbols["V2END"]-1:04X}, {V2SIZE - len(chunks[V2BASE])} bytes free after it (to ${V2BASE+V2SIZE-1:04X}, every mode)')
     print(f'clock: ${symbols["CLOCKINIT"]:04X}-${symbols["CLOCKEND"]-1:04X}, '
           f'{symbols["CLOCKDIV"]-symbols["CLOCKINIT"]} code bytes, {symbols["CLOCKEND"]-symbols["CLOCKDIV"]} data bytes')
     print(f'TITLE package: {len(title)} bytes, {len(title_stream)} staged at ${symbols["TITLESTAGE"]:04X} '
@@ -1260,7 +1377,7 @@ def main():
     print(f'no return to BASIC: free cockpit EXIT ${symbols["CKEXITFREE"]:04X}-${symbols["CKEXITFREE"]+EXIT_FREE-1:04X} ({EXIT_FREE}), '
           f'START saves ${symbols["CKSTARTFREE"]:04X}-${symbols["g_st1"]-1:04X} ({START_FREE}), helper ${symbols["VDCFREE"]:04X}-${symbols["VDCFREE"]+4:04X} (5); '
           f'bank 1 free ' + ', '.join(f'${lo:04X}-${hi-1:04X}' for lo, hi in free1) + f' ({sum(hi-lo for lo, hi in free1)} bytes)')
-    print(f'wrote {OUT} (${LOAD:04X}-${LOAD + len(body) - 1:04X}, code {ends}, entry ${symbols["START"]:04X})')
+    print(f'wrote {OUT} (load image ${LOAD:04X}-${LOAD + len(body) - 1:04X}, code {ends}, entry ${symbols["START"]:04X})')
     return symbols
 
 

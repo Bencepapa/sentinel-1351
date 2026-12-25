@@ -117,8 +117,10 @@ MAPOPEN:LDA M_SELX      ; where a jump would start
         LDA #$70        ; the fighters behind the map's lines
         STA MAPPRIO
         LDA #$00        ; no explosions over the map (their points would stay)
-        STA EXPL
-        STA EXPL2
+        JSR V2EXSTOP    ; (their points on the cockpit's art are erased first; A = 0)
+        NOP
+        NOP
+        NOP
         STA MJUMPF
         STA SHOTVIS
         STA SHOTON      ; the shot stops ($1428: $B8 clears $D0-$D2): voice 1 is the map's
@@ -956,7 +958,7 @@ g_ad9:  RTS
 
 ; The fighters ($1B60-$1B92, $1C24-$1C55): at least 3 ships, one group, the dogfight
 ; and the warning.
-ARREND: JSR SECIDX
+ARREND: JSR V2ARREND    ; (SECIDX; in hyperspace nobody arrives)
         JSR GSQTYPE
         LDA M_COUNT,X
         CMP #$03
@@ -1268,7 +1270,7 @@ NMIRTI: RTI
 HYPSTART:
         LDA #$00        ; the old sector's fight ends
         STA SQCOUNT
-        JSR ARRIVE
+        JSR V2JUMP      ; (a squadron's warp-in stops; ARRIVE)
         JSR TRKEND
         LDA HFROMX      ; the steps: max(12 x |columns|, 16 x |rows|)
         SEC
@@ -4728,8 +4730,10 @@ g_msfkill:LDA MSSTATE
         JSR BASEMESSAGE
         LDA #$00
         STA MSCPEND
-        STA EXPL
-        STA EXPL2
+        JSR V2EXSTOP
+        NOP
+        NOP
+        NOP
         LDA #15
         STA WIPE
         INC MSSTATE
@@ -6048,19 +6052,14 @@ end_energyret:
         LDY HUDE+2
         RTS
 
-; VDC RAM was the snapshot storage until the bank-1 store; the display stays blanked.
-; Disable attributes and make both monochrome colours black before any init.
-; Neither blinking, reverse video nor arbitrary glyph data can then show pixels.
+; The second display's picture is in the VDC's RAM already (boot.asm); START's hook here only
+; keeps the cursor off. (It blanked the display while the VDC was not used: the size stays.)
 ENDVDCBLANK:
-        LDA #0
-        LDX #26
-        JSR ELREG
-        LDX #25
-        JSR ELREG
         LDA #$20
-        LDX #10         ; cursor off, including the boot cursor
+        LDX #10
         JSR ELREG
         RTS
+        .BYTE 0,0,0,0,0,0,0,0,0,0,0,0
 ; (the displaced START instructions, LDA PTR / STA SAVPTRL, saved PTR for the exit
 ; to BASIC, which is gone: 5 free bytes, kept here so that nothing after moves)
 VDCFREE:.BYTE 0,0,0,0,0
