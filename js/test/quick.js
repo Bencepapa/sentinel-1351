@@ -116,7 +116,7 @@ function boot(name, mode, opts) {
       // game's pointers $FB-$FE and the relocated rating's temp $2B/$2C (the original
       // $F440's), the stack page between the stub and $01C0)
       const free=[[s.MINEFREE,s.MINEEND],[s.ENDCOREEND,0xC60],[s.OVEND,0x1C00],[s.ENDLOADEREND,0x1D00],
-        [s.CKEXITFREE,s.SPRCROSS],[s.CKSTARTFREE,s.g_st1],[s.VDCFREE,s.VDCFREE+5],
+        [s.FRAMEE,s.SPRCROSS],[s.FRAMEND,s.g_st1],[s.VDCFREE,s.VDCFREE+5],
         [0x02,0x2B],[s.OEZPEND,0xFB],[0xFF,0x100],[0x100+s.B1STUBLEN,0x1C0]];
       if (!record.armed && m.mmuCR===0x3E && m.ram[s.GUNPACK]===(s.TORPA&255)) {
         for(const [lo,hi] of free) m.ram.fill(0xA5,lo,hi);

@@ -832,7 +832,7 @@ resident briefing IRQ within the same PRG.
 | Overlay manager | `$1A10-$1BFE` used, **1 byte** at `$1BFF` |
 | Loader tail | `$1CF5-$1CFF`, **11 bytes** |
 | S1 while TITLE runs | **158 bytes** outside its loaded image |
-| Bank 1 | **39,157 bytes** free (2.0: `$9400-$A7FF` holds the sky, `sky.asm`; `$A800-$A8FF` the level menu's last row, `menu.asm`) |
+| Bank 1 | **36,853 bytes** free (2.0: `$9400-$A7FF` holds the sky, `sky.asm`; `$A800-$AAFF` the level menu's settings, `menu.asm`; `$AB00-$B1FF` the approach's frame, `frame.asm`) |
 | TITLE streams | `build.py` cuts the image into seven independently packed streams, each as long as its hole: 687 bytes at `$FC51-$FEFF` (full), 512 at `$3400` (the phasor path pages, full), 760 at `$4478` (bitmap matrix rows, full), 799 of 800 at `$4878` (hidden text rows 3-22, restored by `TITLEEXTRAUNPACK` incl. the `$11` and `$BE` edge rows), 160 at `$75E0` (full), 95 of 96 at `$1F79` (the dead EXIT code), 29 of 69 at `$1D14` (the dead START saves: **40 bytes** free) |
 
 The JS DMA checks compare seven aligned title frames with the C64 bitmap,

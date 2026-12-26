@@ -15,6 +15,7 @@ BSRC    = $FB           ; (the game's CSRC / CDST: START sets them before it use
 BDST    = $FD
 BLEN    = $FA
 BLB1AT  = $0110         ; (common RAM, below the stack)
+BOOTSPKTO = $0400       ; (the text screen, which is off, and BASIC's work area above it: 14 pages)
 BVDC    = $3000         ; the unpacked picture waits here: free until the image is unpacked
         * = BOOTAT
 BOOT:   SEI
@@ -28,12 +29,22 @@ BOOT:   SEI
         STA $D020
         INC $D030
         LDX #0
+        LDY #0
 bo_1:   LDA BOOTIMG,X
         STA BOOTRUN,X
         LDA BOOTIMG+256,X
         STA BOOTRUN+256,X
         INX
         BNE bo_1
+        LDX #BOOTSPKPAGES
+bo_2:   LDA BOOTSPK,Y   ; the sky's packed data out of the way: the picture is unpacked over it
+bo_3:   STA BOOTSPKTO,Y
+        INY
+        BNE bo_2
+        INC bo_2+2
+        INC bo_3+2
+        DEX
+        BNE bo_2
         JMP BOOTRUN
 BOOTIMG:
 ; ---- runs at $1300 (labels are relocated by build.py: assembled there) ----------------
@@ -127,8 +138,8 @@ bl_show:INX
         LDY #20
         JSR BLREG
         JMP bl_seg
-bl_game:LDA #<BOOTSPK   ; the sky's data (sky.asm), unpacked to the same place
-        LDX #>BOOTSPK
+bl_game:LDA #<BOOTSPKTO ; the sky's data (sky.asm), unpacked to the same place
+        LDX #>BOOTSPKTO
         JSR BLSET
         LDA #>BVDC
         STA BDST+1

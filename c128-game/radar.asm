@@ -8,7 +8,15 @@
 ; MKI, 3 bytes (with MKX0, MKY0): the stems' ends, rows of the bitmap. While a mark is drawn DT0
 ; counts its rows and DT1 is what a point becomes.
 RADAR:  LDY RSLOT
-        DEY
+        BCC rd0         ; (a pass is in two halves, a frame each: build.py, RADAR_TIME)
+        INY             ; the second: the mark that waits longest for its turn: the one that
+        CPY #3          ; went may have lain on it
+        BCC rd8
+        LDY #0
+rd8:    LDA RBON,Y
+        BEQ rdx
+        JMP MARKER
+rd0:    DEY
         BPL rd1
         LDY #$02
 rd1:    STY RSLOT
@@ -61,10 +69,9 @@ rd6:    LDY RSLOT
         ADC #$B1
         STA RBY,Y
         LDA V2OFF       ; ---- the height, in rows below the mark's middle
-        BEQ rh0
-        LDA #$00
-        BEQ rh4
-rh0:    LDA ENY-12,X    ; (the carry is set)
+        EOR #1
+        BEQ rh4         ; (the original look: 0)
+        LDA ENY-12,X    ; (the carry is set)
         SBC #$90
         STA DT0
         LDA ENY-11,X
@@ -90,16 +97,8 @@ rh5:    CMP #181
         BCC rh6
         LDA #180
 rh6:    STA MKI,Y
-        LDA #$01
-        STA RBON,Y
-        JSR MARKER
-        INY             ; and the mark that waits longest for its turn: the one that went may
-        CPY #3          ; have lain on it
-        BCC rd8
-        LDY #0
-rd8:    LDA RBON,Y
-        BNE MARKER
-        RTS
+        STA RBON,Y      ; (not 0)
+        JMP MARKER
 
 ; The coordinate at ENX,X and the radar's range for it (Y: 0 across, 2 depth): C clear outside,
 ; else DT1 (A) and DT0 the offset; Z set: close range.

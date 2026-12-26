@@ -552,6 +552,7 @@ mn_loaded:
         BNE mn_kindok
         INC MNKIND
 mn_kindok:
+MNSTARON:               ; (its operand and MNSTAROFF's follow the chosen speed: menu.asm)
         LDA #$E0
         STA STARTK+7
         LDA #$4C
@@ -931,6 +932,7 @@ MNOFF:
         STA nsy+2
 MNRINGS:
         JSR MTOFF
+MNSTAROFF:
         LDA #$70
         STA STARTK+7
         LDA #$20

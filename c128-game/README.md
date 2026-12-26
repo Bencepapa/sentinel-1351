@@ -826,7 +826,7 @@ characters of its own (#1). Friendly bases are light blue, type 1 squadrons ligh
 - **While no fighters are about**: also during the approach to a squadron, until its distance is under 16 (the fight begins at
   4); then sprite 4 is the blip on the radar and there is no planet. In a fight, a warp-in, the map, hyperspace and the bases the
   sprites and their memory are needed. The torpedo borrows two: no sun while it flies.
-- **Memory**: `sky.asm` runs in the fighters' 15 shape slots (`$6000-$63BF`), idle without them: ten slots of code (2 bytes
+- **Memory**: `sky.asm` runs in the fighters' 15 shape slots (`$6000-$63BF`), idle without them: ten slots of code (a few bytes
   free), four for the sun, one for the planet, whose pictures come from bank 1, 8 bytes a frame. `V2SKY` copies the slots from
   bank 1, 64 bytes a frame; `SHLT` = `$80` marks them. `V2VICE` (the end of `SPRCROSS`) calls the code only while `V2BUSY` finds nothing
   going on; otherwise the squadron's shapes are loaded again. What must last (the turn, the sector's record, some of
@@ -837,12 +837,34 @@ characters of its own (#1). Friendly bases are light blue, type 1 squadrons ligh
   one frame's lower split can come a line late.
 - **Key E** switches the original look on and off (white stars, nothing else), in an empty sector. The enhanced
   look is the default; for the other way round set `V2OFF` to 1 and leave out `sky.grays()` in `build.py`.
-- The boot code unpacks the sky's data after the second display's picture and copies it to bank 1 (`$9400-$A8FF`).
-- **The level menu's last row**, `ENHANCED ON` / `OFF`, is the same switch (`V2OFF`): fire there changes it and starts nothing. It
-  lasts until it is changed again, also over a game over. `menu.asm` (the row's code, and the choice of a
-  level, which the full TITLE package gave up for it) is a page in bank 1 (`$A800`). `title_openselect` copies it to `$6100`, into the
-  idle shape slots, and sets `SHLT` to `$7F`, no type, so that the sky's data or a squadron's shapes are loaded again. The view's
-  colours follow a row a frame, in the frames in which the menu does nothing else; the loop's end has 8 lines to spare at the least.
+- The boot code unpacks the sky's data after the second display's picture and copies it to bank 1 (`$9400-$B1FF`). The packed sky waits at `$0400` meanwhile: the picture is unpacked over its place.
+
+### The level menu's settings: ENHANCED, SPEED (#10)
+
+Two rows below the levels, blue (cyan when chosen; the levels are brown and yellow). The levels stand a character row higher
+than in the original to make room. Fire there changes the setting and starts nothing. Both last until they are changed
+again, also over a game over; a cold start has `ENHANCED ON` and `SPEED NORMAL`.
+
+- `ENHANCED ON` / `OFF` is key E's switch (`V2OFF`). The view's colours follow a row a frame.
+- `SPEED SLOW` / `NORMAL` / `FAST`: 75, 100 (the original's pace) or 125 %. It scales the stars, the fighters, enemy fire, the tracking
+  computer, the approach, the charging of a shot, the world's clock, a mothership's proton and the stars in the minefield. Hyperspace,
+  the minefield's mines, the player's torpedo, thrust and the crosshair keep theirs. Every rate is an operand in the code
+  that uses it: `SPEEDS` in `build.py` lists them, `SPEEDSET` in `menu.asm` writes the chosen column (two of them into MINES' copy in bank 1).
+  The setting itself is read back from `EFRAME`'s operand. An approach at FAST reaches about 1.1-1.2 times the pace, for the view's time.
+- `menu.asm` (these rows, and the choice of a level, which the full TITLE package gave up for them) is three pages in bank 1
+  (`$A800`). `title_openselect` copies them to `$6001`, into the idle shape slots, and sets `SHLT` to `$7F`, no type, so that
+  the sky's data or a squadron's shapes are loaded again. What does not fit in a frame is a job for the next ones (`MENUIDLE`).
+
+### The frame around the chosen group (#3)
+
+`frame.asm`: in an approach a dashed rectangle (sprite 1, cyan as the group's blip) is where the group is, seen from the ship: offset / depth
+x 512, around the resting crosshair. Further out it waits at the view's edge; none behind the ship, with a broken long range
+scanner, or in the original look. Its code runs where only init code was (`$1F79`, `$1D14`, `$1C11`, `$1C7A`): the level menu
+copies it there from bank 1 (`$AB00`), because those places hold a part of the packed title until then.
+
+An approach's passes come first in the view, then the sun's next place and the frame (`APVIEW`). `APLIM` says whether there is time
+for another pass, by what the next one does; the cockpit's fixed line 112 gave half the original's passes
+with the sun's sprites set up before it (1.4 a frame, now 3.4 as the original).
 
 ### Heights on the radar (#4)
 
@@ -850,9 +872,9 @@ characters of its own (#1). Friendly bases are light blue, type 1 squadrons ligh
 a ship is the original's H on a stem. The stem's foot is the ship's place on our plane, exactly where the original's mark is;
 an H above it is a ship higher than ours, below it a lower one. The stem stops a free row before the H; within 2 rows
 there is none. 8 units of height a row, inside the box, at most 12 rows down. Long range shows the groups' heights the same way (the two easy levels put all groups level).
-A pass erases and draws one ship and draws a second one again, because marks lie on one another more often now. It
-takes at most 34 lines at 2 MHz in a fight (the old one 27), so it does not begin after line 8 any more (before: 20): a
-late frame leaves it to the next. Key E: the original's marks.
+A pass erases and draws one ship and draws a second one again, because marks lie on one another more often now. Its halves
+run in two frames (`RADAR_TIME` in `build.py`; C set: the second), each at most 34 lines at 2 MHz, begun by line 0 of the new frame. In
+one frame, as the cockpit does it, 10 % of the frames of a long type 3 fight were late (2.6 % before 2.0, 0.1 % now). Key E: the original's marks.
 
 ### To check in VICE x128 (not done)
 

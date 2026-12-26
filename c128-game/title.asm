@@ -302,7 +302,7 @@ title_openselect:
         STA TITLEINK
         LDA #$7E
         STA CURX
-        LDA #$5E
+        LDA #$56        ; (the levels are a row higher than the original's, for the two settings below)
         STA CURY
         LDX #TITLEOPTIONINDEX
         JSR title_print
@@ -314,8 +314,9 @@ title_openselect:
         STA CSRC+1
         LDA #>MENUAT
         STA CDST+1
-        INX
-        JSR B1GET
+        LDX #3
+        LDY #1          ; (a star's old place at 0,0 is cleared in byte 0)
+        JSR B1GETY
         LDA #$7F
         STA SHLT
         JMP MENUOPEN
@@ -760,8 +761,6 @@ RIBINDEX:.BYTE 0
 TITLEINDEX:.BYTE 0
 TITLEBITS:.BYTE 0
 TITLEGLYPHY:.BYTE 0
-TITLEJOYDX: .BYTE 0,$FD,3,0
-TITLEJOYDY: .BYTE 0,$FE,2,0
 TITLEBAND: .BYTE $72,$79,$72,$79,$7A,$79,$7A,$79
 TITLEPALETTE: .BYTE $78,$7A,$74,$79,$72
 TITLEPAIR: .BYTE $00,$0A,$A0,$AA

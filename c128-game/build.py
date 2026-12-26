@@ -154,6 +154,27 @@ START_FREE = 69         # 72 bytes of saves less the JMP
 START_NEW = ('        JMP g_st1       ; (game) no return to BASIC: the caller\'s state is not saved\n'
              'CKSTARTFREE:.BYTE ' + ','.join(['0'] * START_FREE) + '\ng_st1:\n')
 
+RADAR_TIME = '''\
+vbr0:   LDA HNORAD      ; (game) no radar marks in hyperspace until its scanner runs
+        BNE vbr
+        BIT $D011       ; lines 256-311 (bit 8): in time
+        BMI vbr1
+        LDA $D012
+        CMP #243
+        BCS vbr1
+        CMP #1          ; (half a pass takes up to ~34 lines)
+        BCS vbr
+vbr1:   INC vbrt+1      ; the pass's other half
+vbrt:   LDA #0
+        LSR A
+        JSR RADAR
+        JMP vbr
+; (the bytes that saved: the call of FGVIEW comes here)
+APVIEW: LDA APPR
+        BEQ apv1
+        JSR FRAME       ; the frame around the chosen group (frame.asm)
+apv1:   JMP FGVIEW
+'''
 RADAR_FREE = 1          # what radar.asm leaves of the 415 bytes: SHOWTG keeps its address
 
 PATCHES_COCKPIT = [
@@ -327,7 +348,14 @@ def assemble():
     cockpit = (cockpit[:first] + read('c128-game', 'radar.asm') +
                'RADARFREE:' + ('.BYTE ' + ','.join(['0'] * RADAR_FREE) if RADAR_FREE else '') + '\n' + cockpit[last:])
     # (a pass is longer, up to ~40 lines: begun later than line 8 it could reach the first split)
-    cockpit = patch(cockpit, [('        CMP #20         ; (it takes up to ~26 lines)\n', '        CMP #8          ; (game: up to ~40 lines)\n')], 'radar time')
+    # Its pass is in two halves, a frame each (the cockpit: both in every other frame), so that a fight's vertical
+    # blank has the time: a mark moves (C clear), the next mark is drawn again (C set).
+    start = cockpit.index('        LDA EFRM        ; the radar: every other frame')
+    end = cockpit.index('        JSR RADAR\n', start) + len('        JSR RADAR\n')
+    cockpit = cockpit[:start] + RADAR_TIME + cockpit[end:]
+    cockpit = patch(cockpit, [('        LDA $D012       ; (a pass takes up to ~70 lines: the rest waits for the\n        CMP #112        ; next frame)\n        BCS app9\n',
+                               '        JSR APLIM       ; (game: frame.asm) time for this one? else the rest waits for the next frame\n        BCC app9\n        NOP\n        NOP\n')], 'the approach passes')
+    cockpit = patch(cockpit, [('nov2:   JSR FGVIEW\n', 'nov2:   JSR APVIEW      ; (game) in an approach the frame first\n')], 'the approach frame')
     mapsrc = patch(read('c128-map', 'map.asm'), PATCHES_MAP, 'map').replace('SHIPDEAD', 'SHIPLOST') + MAP_EXTRA
     mapsrc = patch(mapsrc, [('        STA DEAD,X\n        CPX #4\n',
                               '        JSR ENDPLANETFLAG\n        CPX #4\n')], 'planet end hook')
@@ -467,7 +495,8 @@ MNEXTRA:''')
         source += '\n' + title_source(read)
         source += '\nV2BASE = $%04X\n' % V2BASE + read('c128-game', 'v2.asm').replace('; V2TABLES (vdcscreen.py)', vdcscreen.tables(HUDSEC - 0x4800))
         source += '\nSKYB1 = $%04X\nSKYDC = $%04X\nSKYUP = $%02X\nSKYPH = $%02X\nSKYSH = $%02X\n' % (sky.SKYB1, sky.SKYDC, (sky.SKYB1 >> 8) - 0x60, (sky.SKYPB >> 8) - 1, (sky.SKYSB >> 8) - 1) + read('c128-game', 'sky.asm')
-        source += '\nMENUB1 = $%04X\n' % sky.MENUB1 + read('c128-game', 'menu.asm')
+        source += '\nFRAMEPIC = %d\n' % (sky.FRAMEPB - sky.SKYPB >> 10) + read('c128-game', 'frame.asm')
+        source += '\nMENUB1 = $%04X\n' % sky.MENUB1 + menu_source(read('c128-game', 'menu.asm'))
         LISTING.clear()
         chunks, symbols = asm(source, LISTING)
         end = CODE2 + len(chunks[CODE2])
@@ -593,16 +622,18 @@ def title_source(read):
         line(16, 9, 0x188F, 11),
     ]
     options = [
-        line(6, 12, 0x1915, 8), line(8, 13, 0x191D, 7),
-        line(10, 14, 0x1924, 6), line(12, 12, 0x192A, 8),
-        line(14, 10, 0x1932, 10),
+        line(5, 12, 0x1915, 8), line(7, 13, 0x191D, 7),
+        line(9, 14, 0x1924, 6), line(11, 12, 0x192A, 8),
+        line(13, 10, 0x1932, 10),
     ]
 
     def ours(row, column, text):    # the port's own line (menu.asm); a glyph is two columns wide
         bitmap = 0x6000 + row * 320 + column * 8
         return [bitmap & 255, bitmap >> 8, *(0x40 if c == ' ' else ord(c) for c in text), 0xFF]
-    options.append(ours(16, 8, 'ENHANCED'))
-    states = [ours(16, 26, 'ON ') + [0, 0], ours(16, 26, 'OFF') + [0, 0]]
+    options += [ours(15, 8, 'ENHANCED'), ours(17, 8, 'SPEED')]
+    states = [('ON', ours(15, 26, 'ON ')), ('OFF', ours(15, 26, 'OFF'))]
+    for word in ('SLOW', 'NORMAL', 'FAST'):     # (in two halves, a frame each)
+        states += [(word + '1', ours(17, 22, word.ljust(6)[:3])), (word + '2', ours(17, 28, word.ljust(6)[3:]))]
     try:
         with open(os.path.join(HERE, 'title-text.txt'), encoding='utf-8-sig') as copy:
             scroll, glyphs = title_scroller(copy.read())
@@ -610,11 +641,14 @@ def title_source(read):
         raise SystemExit('title-text.txt: save the text file as UTF-8') from None
     punctuation = bytes(row for char in glyphs for row in SCROLL_GLYPHS[char])
     credit_data = sum(credits, []) + [0, 0]
+    option_data, indices = sum(options, []) + [0, 0], []
+    for name, text in states:
+        indices.append(f'TITLE{name} = {len(credit_data) + len(option_data)}')
+        option_data += text + [0, 0]
+    assert len(credit_data) + len(option_data) <= 256, 'title_print reaches 256 bytes'
     lettering = '\n'.join((f'TITLEOPTIONINDEX = {len(credit_data)}',
                            'TITLECREDITS: ' + as_bytes(credit_data),
-                           f'TITLEONINDEX = {len(credit_data) + len(sum(options, [])) + 2}',
-                           f'TITLEOFFINDEX = {len(credit_data) + len(sum(options, [])) + 2 + len(states[0])}',
-                           'TITLEOPTIONS: ' + as_bytes(sum(options, []) + [0, 0] + sum(states, []))))
+                           *indices, 'TITLEOPTIONS: ' + as_bytes(option_data)))
     source = f'TITLEPUNCTSIZE = {len(punctuation)}\n' + read('c128-game', 'title.asm')
     if not punctuation:  # the text uses none: no font slots to fill or blank again
         copy_code = source[source.index('TITLESETUP:'):source.index('; TITLEBRIEFWELCOME')]
@@ -626,6 +660,52 @@ def title_source(read):
         '; TITLELETTERDATA', lettering).replace('; TITLEMUSIC', music).replace(
         '; TITLEINTRO', intro).replace('; TITLEBRIEFWELCOME', welcome).replace(
         '; TITLEPUNCTDATA', as_bytes(punctuation) if punctuation else '')
+
+
+# The rates the level menu's SPEED row scales (menu.asm, #10): the operand (a label and the distance from it), the
+# original's pace, 75 % and 125 % of it. A pair of rows is a 16-bit rate, low and high.
+SPEEDS = [
+    ('STARTK', 7, 0x70, 0x54, 0x8C),            # the stars
+    ('FGSTEP', 5, 0xCA, 0x98, 0xFC),            # the fighters' streams and drift
+    ('EFRAME', 1, 13, 10, 16),                  # enemy fire
+    ('TRKFRAME', 5, 0xD9, 0x63, 0x4F),          # the tracking computer: $05D9, $0463, $074F
+    ('TRKFRAME', 13, 0x05, 0x04, 0x07),
+    ('APPASSES', 10, 0x66, 0x8D, 0x40),         # the approach: $0366, $028D, $0440
+    ('APPASSES', 18, 0x03, 0x02, 0x04),
+    ('CHARGE2', 6, 7, 9, 6),                    # a shot charging, frames
+    ('g_wd0', 6, 33, 44, 26),                   # the world's clock, frames a tick: the map open,
+    ('g_wd0', 13, 200, 255, 160),               # tracking,
+    ('g_wd0', 20, 54, 72, 43),                  # a fight,
+    ('g_wd0', 37, 44, 59, 35),                  # flight
+    ('et_run', 5, 0xD8, 0xA2, 0xFF),            # a mothership's proton
+]
+MINESPEEDS = 0xE0, 0xA8, 0xFF                   # the stars in the minefield, twice the rate
+
+
+# frame.asm's pieces: a label, its end, the length (menu.asm copies them; main() checks)
+FRAMEPIECES = ('FRAME', 'FRAMEE', 89), ('FRAXIS', 'FRAXISE', 90), ('fa_end', 'FRAMEND', 64), ('APLIM', 'APLIME', 22)
+
+
+def menu_source(text):
+    """menu.asm with the speed table and the copies of frame.asm's pieces."""
+    lengths = [n for _, _, n in FRAMEPIECES]
+    at = [sum(lengths[:i]) + sky.FRAMEB1 - 256 + n for i, n in enumerate(lengths)]
+    copies = '\n'.join((
+        'FCSRCLO: ' + as_bytes([a & 255 for a in at]), 'FCSRCHI: ' + as_bytes([a >> 8 for a in at]),
+        'FCDSTLO: .BYTE ' + ','.join(f'<{name}-{256 - n}' for name, _, n in FRAMEPIECES),
+        'FCDSTHI: .BYTE ' + ','.join(f'>{name}-{256 - n}' for name, _, n in FRAMEPIECES),
+        'FCFROM: ' + as_bytes([256 - n for n in lengths])))
+    text = text.replace('; FRAMECOPY\n', copies + '\n')
+    column = lambda i: as_bytes([row[i] for row in SPEEDS])
+    data = '\n'.join((
+        f'SPCOUNT = {len(SPEEDS)}',
+        'SPLO: .BYTE ' + ','.join(f'<{label}+{at}' for label, at, *_ in SPEEDS),
+        'SPHI: .BYTE ' + ','.join(f'>{label}+{at}' for label, at, *_ in SPEEDS),
+        f'SPCOLUMN: .BYTE 0,{len(SPEEDS)},{2 * len(SPEEDS)}',
+        'SPVAL: ' + column(3), column(2), column(4),
+        'SPEFIRE: ' + as_bytes([[row[i] for row in SPEEDS if row[0] == 'EFRAME'][0] for i in (3, 2, 4)]),
+        'SPMINES: ' + as_bytes([MINESPEEDS[i] for i in (1, 0, 2)])))
+    return text.replace('; SPEEDDATA', data).replace('MINESTOB1', str(((0x7000 - 0xEA16) & 0xFFFF) + 1))
 
 
 def audit_s1(symbols):
@@ -738,7 +818,7 @@ def ending_source(source, read):
          'SECTORNOTICE','GROUPNOTICE','MISSIONHIT','MISSIONREPAIRED','STARTPLOT','NOTICEREQUEST','BASEMESSAGE',
          'TRACKNOTICE','APPROACHNOTICE','ENTERNOTICE','HREAD','HREADCLEAR','EMPTYROW',
          'SCANROW','SCANZEROX','SCANZEROY','OESET','OEIN','OEFRAME','CLOCKDIV','ENDMODE',
-         'OETPH','OEZPMID','OEZPTAIL','HJFLIP','V2WAIT','V2VICE','V2OFF','V2RUSH','V2EXMAP','V2EXMAP2','V2EXSTOP','V2JUMP','V2ARREND','V2TITLE'))
+         'OETPH','OEZPMID','OEZPTAIL','HJFLIP','V2WAIT','V2VICE','V2OFF','V2RUSH','V2EXMAP','V2EXMAP2','V2EXSTOP','V2JUMP','V2ARREND','V2TITLE','FRAME','APLIM'))
     _, sym = asm(source+'\n'+placeholder)
     packed_ranges, used = [], set()
     readonly = [(0xE960,0xEA16), (sym['MSUNPACK'],sym['MSPOS']),
@@ -995,7 +1075,7 @@ def pack_prg(image, start, sky_image):
     tail = image[plain:]                        # not packed: it ends up exactly in its place
     known = {'BOOTAT': BOOTAT, 'BOOTIMG': 0, 'BOOTVPK': 0, 'BOOTGPK': 0, 'BOOTGEND': LOAD + plain, 'BOOTPAGES': 1,
              'BOOTMSRC': 0, 'BOOTMDST': 0, 'BVDCEND': 0x3000 + len(picture), 'BOOTSTART': start,
-             'BOOTSPK': 0, 'BSKYEND': 0x3000 + len(sky_image), 'BOOTSKY': sky.SKYB1, 'BOOTSKYPAGES': len(sky_image) >> 8}
+             'BOOTSPK': 0, 'BOOTSPKPAGES': len(sky_packed) + 255 >> 8, 'BSKYEND': 0x3000 + len(sky_image), 'BOOTSKY': sky.SKYB1, 'BOOTSKYPAGES': len(sky_image) >> 8}
 
     def assembled():
         text = '\n'.join(f'{k} = ${v:04X}' if not k.endswith('PAGES') else f'{k} = {v}' for k, v in known.items())
@@ -1017,8 +1097,9 @@ def pack_prg(image, start, sky_image):
     code = assembled()
     assert len(code[0x1300]) <= 512, 'the loader outgrows two pages'
     assert BOOTAT + len(code[BOOTAT]) == known['BOOTIMG'] and known['BVDCEND'] <= known['BOOTGPK'], 'boot layout'
-    assert known['BOOTSPK'] + len(sky_packed) <= 0x3000, 'the packed picture lies where it is unpacked to'
-    assert lz_check(sky_packed, len(sky_image), known['BOOTSPK'], 0x3000) == sky_image
+    assert known['BOOTSPK'] <= 0x3000, 'the packed picture lies where it is unpacked to'
+    assert known['BOOTSPKPAGES'] <= 14 and known['BSKYEND'] <= known['BOOTGPK'], 'the packed sky does not fit at $0400'
+    assert lz_check(sky_packed, len(sky_image), 0x0400, 0x3000) == sky_image
     assert lz_check(picture_packed, len(picture), known['BOOTVPK'], 0x3000) == picture
     assert lz_check(game_packed, plain, known['BOOTGPK'], LOAD) + tail == image
     assert known['BOOTGPK'] + len(game_packed) == LOAD + plain
@@ -1083,7 +1164,13 @@ def main():
         fixed = json.load(f)
     for name, address in fixed.items():
         assert symbols.get(name) == address, f'fixed symbol {name} moved from ${address:04X}'
-    sky_image = sky.image(bytes(chunks.pop(symbols['SKYAT'])), bytes(chunks.pop(symbols['MENUAT'])))      # it runs in the fighters' slots; bank 1 keeps it
+    image = lambda address: next(data[address - start] for start, data in chunks.items() if 0 <= address - start < len(data))
+    for label, at, normal, *_ in SPEEDS:        # (menu.asm writes them)
+        assert image(symbols[label] + at) == normal, f'{label}+{at} does not hold the pace {normal}'
+    frame_code = b''.join(bytes(chunks.pop(symbols[at])) for at, *_ in FRAMEPIECES)      # (menu.asm copies the pieces: FRAMECOPY)
+    assert all(symbols[end] - symbols[begin] == n for begin, end, n in FRAMEPIECES), 'FRAMEPIECES: ' + str([symbols[e] - symbols[b] for b, e, _ in FRAMEPIECES])
+    assert symbols['FRAMEE'] - symbols['FRAME'] <= EXIT_FREE and symbols['FRAXISE'] <= symbols['TITLEMATBACK'] and symbols['FRAMEND'] - symbols['fa_end'] <= START_FREE and symbols['APLIME'] <= symbols['ELVADR'], 'frame.asm outgrows a piece'
+    sky_image = sky.image(bytes(chunks.pop(symbols['SKYAT'])), bytes(chunks.pop(symbols['MENUAT'])), frame_code)      # it runs in the fighters' slots; bank 1 keeps it
     assert symbols['SKYAT'] == 0x6000 and symbols['B1TITLE'] + symbols['TITLEPAGES'] * 256 <= sky.SKYB1
     if set(chunks) != {ENTRY, CODE2, MAPCODE, GLUE, HIGH, HIGH2, 0x0C60, 0xE960, 0x3D60, 0x3BD8, 0x3768, 0x3BC0, 0x2CDE, 0x2FEE, 0x33E8, 0x28D7, 0xBFC3, 0x3BD1, 0x3681, 0x0200, 0x1C10, 0x5258,
                        0x0100, 0x2D, symbols['B1INITAT'], symbols['OVBASE'], ENDPKG, symbols['TITLEPKG'], V2BASE}:

@@ -32,7 +32,8 @@ module.exports = function ({boot, check, snap}) {
   const letters = (ram, rows) => Buffer.from(rows.flatMap(row =>
     Array.from(ram.subarray(0x6000 + row * 320, 0x6000 + (row + 1) * 320), ink)));
   const titleRows = [4, 6, 8, 9, 10, 11, 13, 15, 16];
-  const menuRows = [6, 8, 10, 12, 14];
+  // The levels' rows, a character row higher than the original's (the two settings are below them, menu.asm).
+  const menuRows = [5, 7, 9, 11, 13], originalRows = menuRows.map(row => row + 1);
   const inks = (ram, rows) => Buffer.from(rows.flatMap(row =>
     Array.from(ram.subarray(0x4400 + row * 40, 0x4400 + (row + 1) * 40))));
   const titleColors = ram => Buffer.from([
@@ -64,7 +65,7 @@ module.exports = function ({boot, check, snap}) {
         title.push({glyphs: letters(A, titleRows), colors: titleColors(A), bands: bands(A), cram: Buffer.from(A.subarray(0x4400, 0x47e8)),
           scroll: scrollSplit(m)});
       }
-      if (f === 320) menu = {glyphs: letters(A, menuRows), colors: inks(A, menuRows), y: A[0x120a]};
+      if (f === 320) menu = {glyphs: letters(A, originalRows), colors: inks(A, originalRows), y: A[0x120a] - 8};
       if (accepted !== undefined && brief === undefined) {
         confirm.push({color: A[0x44fc] & 15, shot: shotEnabled(m),
           charge: sidWrites(m, 4).includes(0x41), beep: sidWrites(m, 0x0b).includes(0x41)});
@@ -171,7 +172,7 @@ module.exports = function ({boot, check, snap}) {
       check(letters(A, menuRows).equals(reference.menu.glyphs) &&
         inks(A, menuRows).equals(reference.menu.colors) && A[S.CURY] === reference.menu.y &&
         A.subarray(S.LRROW, S.LRROW + 40).every(code => code === 0x60),
-      'title: selector bitmap, palette, initial crosshair row and empty scroller match the C64');
+      'title: selector bitmap, palette, initial crosshair row and empty scroller match the C64 (a row higher)');
     }
     const startX = A[S.CURX];
     if (mouse) m.moveMouse(12, 0);

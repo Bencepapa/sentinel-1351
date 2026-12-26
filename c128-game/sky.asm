@@ -65,8 +65,8 @@ sk_a3:  LDY SKYSPR,X
         LDA VICENA
         ORA SKENA
         STA VICENA
-        LDA APPR
-        BNE sk_a4
+        LDA APPR        ; (in an approach the rest comes after its passes: FRAME, frame.asm)
+        BNE sk_r
         LDA #SKYPLA
         STA SPRPTR+4
         LDA #SKYPC
@@ -109,8 +109,6 @@ sk_on:  LDA M_SELY      ; ---- another sector: its record, the view straight ahe
         STX SKH
         STX SKHH
         STX SKPX
-        LDX #46
-        STX SKV
         ASL A           ; 8 bytes each, from SKYSB
         ASL A
         ASL A
@@ -181,7 +179,7 @@ sk_np:  LDA #$6C        ; ---- the planet
         STA SKR+4
         LDA ESH+1
         STA SKR+5
-sk_p0:  RTS
+sk_p0:  RTS             ; (and sprite 1 frames the chosen group: frame.asm)
 sk_p1:  LDX M_DEAD+4    ; not once it is lost
         BNE sk_p0
         LDY SKREC+3     ; ($10)
@@ -201,7 +199,7 @@ sk_p1:  LDX M_DEAD+4    ; not once it is lost
         STX SKR+4
 
         LDA SKREC+5     ; it turns: 16 pictures of 64 bytes for each side, 8 bytes a frame,
-        STA CSRC+1      ; over the ones that are shown
+sk_pc:  STA CSRC+1      ; over the ones that are shown
         INC SKFR
         LDA SKFR
         ASL A

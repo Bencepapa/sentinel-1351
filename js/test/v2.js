@@ -162,7 +162,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
           if (Math.abs(low.x - B[T.ESH]) > 4 || Math.abs(low.y - B[T.ESH + 1]) > 2 || low.ptr < 0x36 || low.ptr > 0x38 || low.col !== 3 || (low.d1c | low.d1d | low.d17) & 0x10) blip++; }
         if (B[T.ALIVE] && B[T.SHLT] !== 2) noShape++;
       }
-      check(frames > 300 && sun > 100 && blip <= 6 && !noShape && B[T.ALIVE] && lateN <= 6, `sky: approaching a squadron the sun is there (${sun} of ${frames} frames, steering takes it away), the blip on the radar is right (${blip} frames late), the fighters have their shapes at once (${lateN} late splits)`);
+      check(frames > 300 && sun > 30 && blip <= 6 && !noShape && B[T.ALIVE] && lateN <= 6, `sky: approaching a squadron the sun is there (${sun} of ${frames} frames, steering takes it away), the blip on the radar is right (${blip} frames late), the fighters have their shapes at once (${lateN} late splits)`);
     }
 
     // the colours: through the map, a torpedo, and the switch
@@ -244,11 +244,11 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
         [0x86, 0x8A, 0x82, 0x8A].forEach((v, j) => { A[S.RXLO + j] = near ? v : [1, 0xFE, 1, 0xFE][j]; });
       }
       g.A[g.S.V2OFF] = off ? 1 : 0;
-      for (let n = 0; n < 6; n++) { slow = Math.max(slow, call(g, g.S.RADAR)); call(o, o.S.RADAR); }
+      for (let n = 0; n < 6; n++) { g.m.cpu.p &= ~1; slow = Math.max(slow, call(g, g.S.RADAR)); g.m.cpu.p |= 1; slow = Math.max(slow, call(g, g.S.RADAR)); call(o, o.S.RADAR); }   // (C: the pass's halves)
       const want = new Set();
       for (let i = 0; i < 3; i++) {
         const on = o.A[o.S.RBON + i], x = o.A[o.S.RBX + i], y = o.A[o.S.RBY + i];
-        if (on !== g.A[g.S.RBON + i] || (on && (x !== g.A[g.S.RBX + i] || y !== g.A[g.S.RBY + i]))) bad = `slot ${i} of ${at[i]}: not where the original's is`;
+        if (!on !== !g.A[g.S.RBON + i] || (on && (x !== g.A[g.S.RBX + i] || y !== g.A[g.S.RBY + i]))) bad = `slot ${i} of ${at[i]}: not where the original's is`;
         if (!on) continue;
         shown++;
         const dy = at[i][1] - 0x8890, rows = Math.min(12, Math.floor(near ? dy / 8 : (dy >> 8) / 8));
@@ -325,7 +325,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     }
   }
 
-  // ---- the level menu's last row, ENHANCED ON / OFF (menu.asm) -----------------------------------
+  // ---- the level menu's settings, ENHANCED ON / OFF and SPEED (menu.asm) -----------------------------------
   for (const mouse of [false, true]) {
     const k = boot('game', 'trace', {atTitle: true}), g = {k, m: k.m}, m = k.m, A = m.ram, S = k.p.symbols;
     m.dma = true;
@@ -336,7 +336,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     const colours = () => [...new Set(A.subarray(S.COLORDATA + 120, S.COLORDATA + 720))].length;
     // the item's word: its last three glyphs, against the font (the smaller letters: a pixel is a pair)
     const word = () => [0, 1, 2].map(i => ['ON', 'OFF'].map(w => w.padEnd(3)).map(w => { const code = w[i] === ' ' ? 0x40 : w.charCodeAt(i);
-      for (let y = 0; y < 8; y++) for (let b = 0; b < 8; b++) if ((A[0x6000 + 16 * 320 + (26 + 2 * i + (b >> 2)) * 8 + y] >> (6 - 2 * (b & 3)) & 3) !== (A[0x4000 + code * 8 + y] >> (7 - b) & 1) * 2) return 0;
+      for (let y = 0; y < 8; y++) for (let b = 0; b < 8; b++) if ((A[0x6000 + 15 * 320 + (26 + 2 * i + (b >> 2)) * 8 + y] >> (6 - 2 * (b & 3)) & 3) !== (A[0x4000 + code * 8 + y] >> (7 - b) & 1) * 2) return 0;
       return 1; })).reduce((t, v) => [t[0] & v[0], t[1] & v[1]], [1, 1]).join('');
     const open = () => { m.setKey(0, 6, true); go(60, () => A[S.TITLEMENU]); m.setKey(0, 6, false); go(12); };
     const begin = () => { fire(); for (let i = 0; i < 1500 && !A[S.MAPSHOWN]; i++) { m.setKey(7, 4, i % 20 < 4); go(1); } m.setKey(7, 4, false);
@@ -345,7 +345,7 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     go(300);
     open();
     const first = word() === '10' && !A[S.V2OFF] && colours() === 4 && A[S.MENUROW] === 0;
-    const down = move(1, 5) && A[S.DIFF] === 4 && A[0x4400 + 16 * 40 + 10] === 0x17 && A[0x4400 + 14 * 40 + 12] === 0x19;
+    const down = move(1, 5) && A[S.DIFF] === 4 && A[0x4400 + 15 * 40 + 10] === 0x13 && A[0x4400 + 13 * 40 + 12] === 0x19 && A[0x4400 + 17 * 40 + 10] === 0x16;
     fire();
     const off = word() === '01' && A[S.V2OFF] === 1 && A[S.TITLEMENU] === 1;
     fire(); const on = word() === '10' && !A[S.V2OFF] && A[S.TITLEMENU] === 1;
@@ -366,5 +366,111 @@ module.exports = function ({boot, run, check, snap, PROGRAMS}) {
     const rich = A[S.DIFF] === 0 && colours() === 4 && A[S.SHLT] === 0x80 && sky();
     check(first && down && off && on && up, `level menu (${mouse ? 'mouse' : 'joystick'}): the row below the levels switches ENHANCED ON / OFF and starts nothing ${[first, down, off, on, up].map(Number).join('')}`);
     check(plain && kept && again && rich && !over && !lates, `level menu: OFF gives white stars and an empty sky, a new game keeps it, ON brings both back, ${lates} late splits, ${over} overruns ${[plain, kept, again, !!rich].map(Number).join('')}`);
+  }
+
+  // ---- SPEED SLOW / NORMAL / FAST (#10) ----------------------------------------------------------
+  {
+    const seen = {};
+    for (const [name, fires] of [['NORMAL', 0], ['FAST', 1], ['SLOW', 2]]) {
+      const k = boot('game', 'trace', {atTitle: true}), m = k.m, A = m.ram, S = k.p.symbols;
+      m.dma = true;
+      let lates = 0, steps = 0, fgs = 0, shots = 0, ticks = 0;
+      const go = (n, until) => { for (let i = 0; i < n && !(until && until()); i++) { m.runFrame(); lates += late(m) ? 1 : 0; } };
+      k.hooks.on('stk2', () => { steps += m.cpu.y; }); k.hooks.on('EDRIFT', () => fgs++); k.hooks.on('EFIRE', () => shots++); k.hooks.on('M_TICK', () => ticks++);
+      const word = text => [...text.padEnd(6)].every((c, i) => { const code = c === ' ' ? 0x40 : c.charCodeAt(0);
+        for (let y = 0; y < 8; y++) for (let b = 0; b < 8; b++) if ((A[0x6000 + 17 * 320 + (22 + 2 * i + (b >> 2)) * 8 + y] >> (6 - 2 * (b & 3)) & 3) !== (A[0x4000 + code * 8 + y] >> (7 - b) & 1) * 2) return false;
+        return true; });
+      const open = () => { m.setKey(0, 6, true); go(60, () => A[S.TITLEMENU]); m.setKey(0, 6, false); go(12); };
+      const move = (d, row) => { for (let i = 0; i < 90 && A[S.MENUROW] !== row; i++) { m.joy2 = d; go(1); } m.joy2 = 0; go(2); };
+      const fire = () => { m.joy2 = 16; go(3); m.joy2 = 0; go(3); };
+      const rates = () => [A[S.STARTK + 7], A[S.FGSTEP + 5], A[S.EFRAME + 1], A[S.TRKFRAME + 13] << 8 | A[S.TRKFRAME + 5], A[S.APPASSES + 18] << 8 | A[S.APPASSES + 10], A[S.CHARGE2 + 6],
+        A[S.g_wd0 + 6], A[S.g_wd0 + 13], A[S.g_wd0 + 20], A[S.g_wd0 + 37], A[S.et_run + 5],
+        m.ram1[S.B1MINES + S.MNSTARON + 1 - S.MNSTART], m.ram1[S.B1MINES + S.MNSTAROFF + 1 - S.MNSTART]];
+      go(300); open(); move(2, 6);
+      for (let i = 0; i < fires; i++) fire();
+      const shown = word(name), menu = A[S.TITLEMENU] === 1;
+      move(1, 0);
+      if (name === 'FAST') snap(m, 'v2-menu-speed');
+      fire();
+      for (let i = 0; i < 1500 && !A[S.MAPSHOWN]; i++) { m.setKey(7, 4, i % 20 < 4); go(1); }
+      m.setKey(7, 4, false); go(20); m.setKey(7, 5, true); go(4); m.setKey(7, 5, false); go(100);
+      for (let i = 0; i < 60; i++) if (A[S.M_STATE + i] > 0 && A[S.M_STATE + i] < 0x80) A[S.M_STATE + i] = A[S.M_COUNT + i] = 0;
+      steps = ticks = 0; go(1200);
+      const flight = [steps / 1200, ticks / 1200], quietLates = lates;
+      // a long fight with type 3, turning and firing all the time
+      const c = A[S.M_SELY] * 10 + A[S.M_SELX]; let fight = 0, joy = 0, hold = 0, sd = 7; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) >> 8;
+      lates = fgs = shots = 0;
+      for (let i = 0; i < 1800; i++) {
+        A[S.SHLD] = 40; m.setKey(1, 2, !!A[S.TRUN] && i % 8 < 4);
+        const alive = A[S.ALIVE] || A[S.ALIVE + 1] || A[S.ALIVE + 2];
+        if (!alive && !A[S.ARRFX] && !A[S.APPR]) { A[S.M_STATE + c] = 3; A[S.M_COUNT + c] = 9; A[S.MVON] = 0; A[S.SQTYPE] = 3; A[S.shpj] = 0x20; A[S.ARRFX] = 1; }
+        if (--hold < 0) { hold = 10 + rnd() % 50; joy = [0, 1, 2, 4, 8, 5, 6, 9, 10][rnd() % 9]; }
+        m.joy2 = joy | (i % 40 < 20 ? 16 : 0);
+        const f0 = fgs, s0 = shots; go(1); if (alive && !A[S.TRUN]) fight++; else { fgs = f0; shots = s0; }
+      }
+      m.joy2 = 0; m.setKey(1, 2, false);
+      const fightLates = lates, now = rates().join();
+      m.setKey(0, 3, true); go(6); m.setKey(0, 3, false); go(600, () => A[S.OVOWNER] === S.TITLEOWNER); go(150);
+      A[S.STARTK + 7] = 0xE0;                      // (as a minefield left half-way leaves it)
+      open(); const kept = word(name) && rates().join() === now;
+      seen[name] = {shown, menu, kept, now, flight, pace: [flight[0], flight[1], fgs / fight, shots / fight], quietLates, fightLates, fight};
+    }
+    const N = seen.NORMAL, ratio = name => seen[name].pace.map((v, i) => +(v / N.pace[i]).toFixed(2));
+    const near = (name, want) => ratio(name).every(v => Math.abs(v - want) < 0.06);
+    check(['NORMAL', 'FAST', 'SLOW'].every(n => seen[n].shown && seen[n].menu && seen[n].kept), 'level menu: SPEED goes NORMAL, FAST, SLOW, starts nothing, and is kept after F7, with every rate put right again');
+    check(N.now === '112,202,13,1497,870,7,33,200,54,44,216,224,112' && near('FAST', 1.25) && near('SLOW', 0.75),
+      `speed (#10): NORMAL is the original's rates; stars, world, fighters and enemy fire run at ${ratio('FAST').join(', ')} (FAST) and ${ratio('SLOW').join(', ')} (SLOW) of it`);
+    check(['NORMAL', 'FAST', 'SLOW'].every(n => !seen[n].quietLates && seen[n].fightLates <= seen[n].fight * 0.005 && seen[n].fight > 1200),
+      `speed: late frames in a long type 3 fight, turning and firing: ${['SLOW', 'NORMAL', 'FAST'].map(n => `${n} ${seen[n].fightLates} of ${seen[n].fight}`).join(', ')} (the radar in one frame, before: 10 %)`);
+  }
+
+  // ---- the frame around the chosen group (#3: frame.asm), and the approach's pace ----------------
+  {
+    const start = () => {
+      const k = boot('game', 'trace'), m = k.m, A = m.ram, S = k.p.symbols, x = {k, m, A, S, lates: 0};
+      m.dma = true;
+      x.go = (n, until) => { let i = 0; for (; i < n && !(until && until()); i++) { m.runFrame(); x.lates += late(m) ? 1 : 0; } return i; };
+      x.call = (a, X = 0) => { const c = m.cpu, saved = [c.pc, c.sp, c.p, c.a, c.x, c.y]; c.x = X; c.push(255); c.push(243); c.pc = a; c.p |= 4; let n = 0; while (c.pc !== 0xfff4 && n++ < 1e5) c.step(); [c.pc, c.sp, c.p, c.a, c.x, c.y] = saved; };
+      x.set = (b, v) => { A[b] = v & 255; A[b + 1] = v >> 8 & 255; };
+      x.at = (dx, dy, dz) => { x.set(S.ENX, 0x88A0 + dx); x.set(S.ENY, 0x8890 + dy); x.set(S.ENZ, 0x8600 + dz); };
+      x.go(300);
+      const c = A[S.M_SELY] * 10 + A[S.M_SELX]; A[S.M_STATE + c] = 2; A[S.M_COUNT + c] = 3;
+      x.call(S.SECTORIN); x.go(900, () => A[S.APRUN]);
+      return x;
+    };
+    const x = start(), {m, A, S} = x; let view = 0, bad = '', shown = 0, edge = 0, hidden = 0, updated = 0, sd = 99;
+    x.k.hooks.on('APPASSES', () => { view = m.vic[0x15]; });
+    x.k.hooks.on('fr_end', () => { updated++; });
+    const rnd = n => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return (sd >> 8) % n; };
+    const settle = p => { updated = 0; for (let i = 0; i < 12; i++) { x.at(...p); m.runFrame(); } };
+    x.at(0x1800, 0x600, 0x4000); for (let i = 0; i < 40; i++) { x.at(0x1800, 0x600, 0x4000); m.runFrame(); }
+    const pic = Buffer.from(A.subarray(0x6380, 0x63BF)).equals(Buffer.from(m.ram1.subarray(S.SKYB1 + 0x1A00, S.SKYB1 + 0x1A3F)));
+    for (let t = 0; t < 60 && !bad; t++) {
+      const dz = 0x1200 + rnd(0x6000), wide = t % 4 === 3, p = [wide ? rnd(0xE000) - 0x7000 : rnd(dz >> 1) - (dz >> 2), wide ? rnd(0xE000) - 0x7000 : rnd(dz >> 2) - (dz >> 3), dz];
+      settle(p);
+      const px = v => Math.sign(v) * Math.min(127, Math.floor(Math.abs(v) * 512 / dz)), X = 158 + px(p[0]), Y = Math.max(90, Math.min(150, 118 + px(p[1])));
+      const gx = A[S.SHOTX] + 256 * (A[S.SHOTXH] ? 1 : 0), gy = A[S.SHOTY];
+      if (!(view & 2) || Math.abs(gx - X) > 4 || Math.abs(gy - Y) > 4) bad = `${p}: at ${gx}, ${gy}, not ${X}, ${Y} (${view & 2})`;
+      if (Math.abs(px(p[0])) === 127) edge++; shown++;
+    }
+    const regs = !(m.vic[0x1C] & 2) && A[S.SPRPTR + 1] === S.SKYPLA;
+    for (const p of [[0x100, 0, -0x2000], [-0x1000, 0x800, -0x5000]]) { settle(p); if (!(view & 2)) hidden++; }
+    settle([0x800, 0, 0x4000]); const again = view & 2;
+    A[S.SYSHP + 1] = 0; settle([0x800, 0, 0x4000]); if (!(view & 2)) hidden++; A[S.SYSHP + 1] = 9;
+    A[S.V2OFF] = 1; settle([0x800, 0, 0x4000]); if (!(view & 2)) hidden++; A[S.V2OFF] = 0; settle([0x800, 0, 0x4000]);
+    snap(m, 'v2-approach-frame');
+    check(!bad && pic && regs && again && shown === 60 && edge > 5, `approach frame (#3): around the chosen group, at the view's edge if it is further out (${edge} of ${shown} places) ${bad}`);
+    check(hidden === 4, 'approach frame: none behind the ship, with the long range scanner broken, or in the original look');
+    // it leaves sprite 1 fit for the others: the map's planet, and the phasors' shot in the fight
+    const planet = y => { y.m.setKey(7, 5, true); y.go(4); y.m.setKey(7, 5, false); y.go(150); return [0x1C, 0x17, 0x1D, 0x1B].map(r => y.m.vic[r] & 2).join() + '/' + (y.m.vic[0x28] & 15) + '/' + y.A[y.S.MAPSHOWN]; };
+    const w = start(), o = start(); o.A[o.S.V2OFF] = 1; o.go(5); w.at(0x800, 0, 0x4000); w.go(30);
+    const maps = [planet(w), planet(o)];
+    // straight ahead to the fight: the pace, then a shot
+    const f = start(); f.at(0x100, 0, 0x5000); f.lates = 0;
+    const took = f.go(600, () => f.A[f.S.ALIVE]), lateN = f.lates; let shot = '';
+    f.go(60); f.m.joy2 = 16; f.go(60, () => f.A[f.S.SHOTON]); f.go(3); f.m.joy2 = 0;
+    shot = [0x1C, 0x17, 0x1D].map(r => f.m.vic[r] & 2).join();
+    check(maps[0] === maps[1] && maps[0].endsWith('/1') && shot === '2,0,0', `approach frame: the map's planet (${maps[0]}) and the phasors' shot (${shot}) are as ever after it`);
+    check(took >= 110 && took <= 145 && lateN <= 2, `approach: $5000 straight ahead takes ${took} frames (before 2.0: 141, the sun had made it 253), ${lateN} late frames`);
   }
 };

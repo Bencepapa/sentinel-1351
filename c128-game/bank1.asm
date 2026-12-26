@@ -20,10 +20,10 @@
 ;   B1MINES $7000-$7CFF  the MINES package (overlay.asm)
 ;   B1ENDING $7E00-$85FF the ENDING package (ending.asm)
 ;   B1TITLE $8600        the TITLE package (title.asm)
-;   SKYB1 $9400-$A7FF    the sun, the planet, the view's grays (sky.py; boot.asm puts them here)
+;   SKYB1 $9400-$B1FF    the sun, the planet, the view's grays, menu.asm, frame.asm (sky.py; boot.asm puts them here)
 ;   $FFFA-$FFFF          the NMI/RESET/IRQ vectors: NMIB1
 ;   free: $0400-$2BFF, the payload's end-$63FF, $6700-$6FFF, $7D00-$7DFF,
-;   after B1TITLE-$93FF, $A800-$FEFF, $FF05-$FFF9 ($FF00-$FF04 are the MMU's in every bank)
+;   after B1TITLE-$93FF, $B200-$FEFF, $FF05-$FFF9 ($FF00-$FF04 are the MMU's in every bank)
 OEZP = $2D              ; energy.asm: the code and data in zero page (copied as OEZP-1,X for X = n..1)
 OEZPCOPY = 149          ; (bytes copied from the payload's padding at init; build.py checks)
 B1STREAM = $6400        ; $8100-$83FF, the type-1 movement streams the mines borrow

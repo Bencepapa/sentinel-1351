@@ -3,12 +3,13 @@
   image(code, menu)   bank 1 from SKYB1: what V2SKY copies into the fighters' shape slots (code,
                 sun, planet), then the two tables of the view's colour RAM
                 the planet's pictures (SKYPB) and the sectors' records (SKYSB);
-                last the level menu's page (MENUB1, menu.asm)
+                the level menu's three pages (MENUB1, menu.asm);
+                last the frame's code and its picture, 16 times as the planet has 16 (FRAMEB1, FRAMEPB)
 """
 
 import math
 
-SKYB1, SKYDC, SKYPB, SKYSB, MENUB1, SKYEND = 0x9400, 0x9800, 0x9E00, 0xA600, 0xA800, 0xA900
+SKYB1, SKYDC, SKYPB, SKYSB, MENUB1, FRAMEB1, FRAMEPB, SKYEND = 0x9400, 0x9800, 0x9E00, 0xA600, 0xA800, 0xAB00, 0xAE00, 0xB200
 VIEW, CELLS = 3 * 40, 15 * 40       # the 3D view's rows 3-17
 CODE = 10                           # slots; then the sun's 4 and the planet's 1
 
@@ -95,7 +96,14 @@ def records():
     return bytes(out)
 
 
-def image(code, menu):
+def frame():
+    """The dashed rectangle around a group in an approach (frame.asm), 24 x 21 pixels, one colour."""
+    across, down = 0b111100111100001111001111, '111100111000111001111'
+    rows = [across if y in (0, 20) else (1 << 23 | 1) if down[y] == '1' else 0 for y in range(21)]
+    return b''.join(row.to_bytes(3, 'big') for row in rows) + b'\0'
+
+
+def image(code, menu, frame_code):
     assert len(code) <= CODE * 64, f'sky.asm is {len(code) - CODE * 64} bytes too long'
     left, right = planet(0), planet(1)
     slots = code.ljust(CODE * 64, b'\0') + b''.join(sun() + left[:1])
@@ -106,7 +114,10 @@ def image(code, menu):
         out[at - SKYB1 + VIEW:at - SKYB1 + VIEW + CELLS] = table
     out[SKYPB - SKYB1:SKYSB - SKYB1] = b''.join(left + right)
     out[SKYSB - SKYB1:SKYSB - SKYB1 + 480] = records()
-    assert len(menu) <= 256, f'menu.asm is {len(menu) - 256} bytes too long'
-    out[MENUB1 - SKYB1:MENUB1 - SKYB1 + len(menu)] = menu
+    assert len(menu) <= 704, f'menu.asm is {len(menu) - 704} bytes too long'
+    out[MENUB1 + 1 - SKYB1:MENUB1 + 1 - SKYB1 + len(menu)] = menu     # (it runs at $6001)
+    assert len(frame_code) <= FRAMEPB - FRAMEB1
+    out[FRAMEB1 - SKYB1:FRAMEB1 - SKYB1 + len(frame_code)] = frame_code
+    out[FRAMEPB - SKYB1:] = frame() * 16
     assert len(out) == SKYEND - SKYB1
     return bytes(out)

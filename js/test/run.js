@@ -116,7 +116,7 @@ function boot(name, mode, opts) {
       // game's pointers $FB-$FE and the relocated rating's temp $2B/$2C (the original
       // $F440's), the stack page between the stub and $01C0)
       const free=[[s.MINEFREE,s.MINEEND],[s.ENDCOREEND,0xC60],[s.OVEND,0x1C00],[s.ENDLOADEREND,0x1D00],
-        [s.CKEXITFREE,s.SPRCROSS],[s.CKSTARTFREE,s.g_st1],[s.VDCFREE,s.VDCFREE+5],
+        [s.FRAMEE,s.SPRCROSS],[s.FRAMEND,s.g_st1],[s.VDCFREE,s.VDCFREE+5],
         [0x02,0x2B],[s.OEZPEND,0xFB],[0xFF,0x100],[0x100+s.B1STUBLEN,0x1C0]];
       if (!record.armed && m.mmuCR===0x3E && m.ram[s.GUNPACK]===(s.TORPA&255)) {
         for(const [lo,hi] of free) m.ram.fill(0xA5,lo,hi);
@@ -1171,7 +1171,7 @@ require('./mine-parity')({boot,run,check,fs,path,OUT});
   // No return to BASIC: nothing of BASIC's is copied into bank 1 (no $0200-$1BFF, no
   // stub page, no vectors/PCRs), and BASIC 7's areas there are neither kept nor written.
   const nonzero=(lo,hi)=>m.ram1.subarray(lo,hi).some(v=>v);
-  check(!nonzero(0x0500,S.ENDB1SNAP)&&!nonzero(S.B1TITLE+S.TITLEPAGES*256,S.SKYB1)&&!nonzero(S.SKYB1+0x1500,0xFE00)&&
+  check(!nonzero(0x0500,S.ENDB1SNAP)&&!nonzero(S.B1TITLE+S.TITLEPAGES*256,S.SKYB1)&&!nonzero(S.SKYB1+0x1E00,0xFE00)&&
     Buffer.from(m.ram1.subarray(0x0400,0x0500)).equals(basic1)&&Buffer.from(m.ram1.subarray(0xFE00,0xFF00)).equals(basic1),
     'memory: init writes no backup of BASIC\'s RAM, stack page, vectors or PCRs into bank 1 (free areas outside the store are untouched)');
   m.setBreak(S.frame,false);m.stopped=null;
@@ -1262,7 +1262,7 @@ require('./mine-parity')({boot,run,check,fs,path,OUT});
       R[a]=A[b]=rnd();R[a+1]=A[b+1]=2+rnd()%250;
     }
     R[0x3051]=A[S.RSLOT]=1;R[0x3A]=A[S.SYSHP+1]=1;
-    call(o.m,0x305F);call(m,S.RADAR);
+    call(o.m,0x305F);m.cpu.p&=~1;call(m,S.RADAR);
     call(o.m,0x3776);call(m,S.MSPREAD);
     same &&= Buffer.from(R.subarray(0x57A1,0x57B6)).equals(Buffer.from(A.subarray(S.LRROW+9,S.LRROW+30))) &&
       R[0x3058]===A[S.RBX]&&R[0x305B]===A[S.RBY];
@@ -1375,7 +1375,7 @@ require('./mine-parity')({boot,run,check,fs,path,OUT});
       m.runFrame();writes+=late(m);
       if(settled<0&&A[S.MSROW]===3)settled=f;
       if(f===0) message=String.fromCharCode(...A.subarray(S.LRROW,S.LRROW+39)).replace(/[@`]/g,' ').trim();
-      scanner ||= A[S.LRMODE]===1&&A[S.RBON]===1&&A[S.LRROW+9]===0x7B&&!A[S.BLIPON];
+      scanner ||= A[S.LRMODE]===1&&A[S.RBON]!==0&&A[S.LRROW+9]===0x7B&&!A[S.BLIPON];
       if(A[S.MSSTATE]===2){frames=f;break;}
     }
     check(scanner&&message===(kind===0x80?'GORGANITOR BASESTAR DETECTED':'ENTERING BASE SECTOR'),

@@ -176,7 +176,7 @@ KEYS = [
     ('E', 'NEW / ORIGINAL LOOK'),
     ('F1', 'PAUSE'),
     ('F3', 'SKIP THE REPAIR REPORT'),
-    ('F5', 'DIFFICULTY'),
+    ('F5', 'DIFFICULTY, LOOK, SPEED'),
     ('F7', 'START / ABANDON THE MISSION'),
 ]
 
